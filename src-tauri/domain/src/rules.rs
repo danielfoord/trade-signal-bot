@@ -314,8 +314,8 @@ impl Rules {
     pub fn fits(&self, timeframe: Timeframe, class: AssetClass) -> Result<(), DomainError> {
         let of_a_session = self.day_trade || self.operands().any(|o| o.opening().is_some());
         if of_a_session && self.session == Session::London && class == AssetClass::Stock {
-            return Err(DomainError::InvalidStrategy(
-                "it follows the London session, before US stocks open: use it for forex or commodities",
+            return Err(DomainError::Unfit(
+                "this strategy follows the London session, which opens before US stocks trade: use it for forex or commodities",
             ));
         }
         let bar = timeframe.duration().num_minutes() as usize;
@@ -324,7 +324,7 @@ impl Rules {
         if range && (!by_the_day || bar <= 60) {
             return Ok(());
         }
-        Err(DomainError::InvalidStrategy("it follows the trading day, so it needs shorter candles: use 15m or less"))
+        Err(DomainError::Unfit("this strategy follows the trading day, so it needs shorter candles: use 15m or less"))
     }
 
     pub fn table(&self) -> Table {

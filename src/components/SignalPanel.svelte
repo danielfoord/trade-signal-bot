@@ -15,7 +15,7 @@
   </p>
 {/if}
 {#if chart?.unfit}
-  <p class="blackout WAIT" role="status"><strong>No signal on this chart</strong><br />{chart.strategy}: {chart.unfit}</p>
+  <p class="blackout WAIT" role="status"><strong>No signal on this chart</strong><br />{chart.unfit.charAt(0).toUpperCase() + chart.unfit.slice(1)}.</p>
 {/if}
 {#if signal && chart}
   <section>
