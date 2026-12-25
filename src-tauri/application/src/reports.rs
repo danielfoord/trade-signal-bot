@@ -2,7 +2,9 @@
 
 use crate::{AppError, BacktestView, ChartView, Desk, JournalRow, Mark, ScorecardView, WatchRow};
 use signaldesk_domain::{
-    DomainError, backtest, indicators,
+    DomainError, backtest,
+    code::Run,
+    indicators,
     market::{Series, Symbol, Timeframe},
     rules::Rules,
     scorecard,
@@ -56,7 +58,10 @@ impl Desk {
                     Some(signal) => Some(signal.clone()),
                     None => {
                         let news = self.blackout(&settings, instrument, calendar.as_ref()).map(|b| b.reason);
-                        Proposal::from_rule(&series, settings.plan(instrument), instrument, settings.timeframe)
+                        let plan = settings.plan(instrument);
+                        // Code that fails says so on the chart.
+                        let run = self.run_code(plan, instrument, &series, settings.timeframe);
+                        run.and_then(|run| Ok(Proposal::from_rule(&series, plan.after(run.as_ref()), instrument, settings.timeframe)?))
                             .ok()
                             .map(|p| p.decide(None, news))
                     }
@@ -74,6 +79,11 @@ impl Desk {
         let instrument = settings.instrument(symbol)?;
         let series = self.series(&settings, instrument, timeframe)?;
         let plan = settings.plan(instrument);
+        let (run, fault) = match self.run_code(plan, instrument, &series, timeframe) {
+            Ok(run) => (run, None),
+            Err(e) => (Some(Run::idle(series.len())), Some(e.to_string())),
+        };
+        let plan = plan.after(run.as_ref());
         let candles = series.candles();
         let rsi = plan.rsi(&series);
         let atr = indicators::atr(candles, 14).last().copied().flatten();
@@ -99,6 +109,9 @@ impl Desk {
             !settings.sample_data && s.symbol == *symbol && s.timeframe == timeframe && Some(s.time) == series.last().map(|c| c.time)
         });
         let signal = known.cloned().or_else(|| {
+            if fault.is_some() {
+                return None;
+            }
             let calendar = self.current_calendar(&settings).0;
             let news = self.blackout(&settings, instrument, calendar.as_ref()).map(|b| b.reason);
             Proposal::from_rule(&series, plan, instrument, timeframe).ok().map(|p| p.decide(None, news))
@@ -110,7 +123,7 @@ impl Desk {
             candles: candles[from..].to_vec(),
             strategy: plan.name().to_owned(),
             rule: plan.sentences(instrument.can_short()),
-            unfit: plan.fits(timeframe, instrument.class).err().map(|e| e.to_string()),
+            unfit: plan.fits(timeframe, instrument.class).err().map(|e| e.to_string()).or(fault),
             caveat: plan.caveat(&series),
             lines: plan.lines(&series).into_iter().map(|l| Line { values: l.values[from..].to_vec(), ..l }).collect(),
             rsi_period: plan.rsi_period(),
@@ -137,6 +150,8 @@ impl Desk {
         };
         plan.fits(timeframe, instrument.class)?;
         let series = self.series_or_download(&settings, instrument, timeframe)?;
+        let run = self.run_code(plan, instrument, &series, timeframe)?;
+        let plan = plan.after(run.as_ref());
         let warm_up = plan.warm_up();
         if series.len() <= warm_up {
             return Err(DomainError::NotEnoughCandles { needed: warm_up + 1, have: series.len() }.into());

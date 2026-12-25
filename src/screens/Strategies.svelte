@@ -1,10 +1,14 @@
 <script lang="ts">
+  import reference from "../../docs/strategy-code.md?raw";
+  import Markdown from "../components/Markdown.svelte";
   import OperandField from "../components/OperandField.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { minutesOf, percent, timeframeName, timeframes, withinTheDay } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
+  /** Large, so it is only loaded where code is shown. */
+  const editor = import("../components/CodeEditor.svelte");
   let wish = $state("");
   // svelte-ignore state_referenced_locally
   let symbol = $state(desk.symbol);
@@ -16,7 +20,15 @@
   /** What was last done with the strategy. */
   let done = $state("");
 
+  /** Whether the code of a strategy made of conditions is looked at. */
+  let reading = $state(false);
+  /** That code. */
+  let shown = $state("");
+  let fault = $state.raw<T.Fault | null>(null);
+  let checked = $state(false);
+
   const editing = $derived(desk.editing);
+  const coded = $derived(editing?.rules.code !== undefined);
   const saved = $derived(desk.settings?.strategies ?? []);
   const busy = $derived(desk.busy !== "");
   const followers = (name: string) => (desk.settings?.instruments ?? []).filter((i) => i.strategy === name).map((i) => i.symbol);
@@ -41,7 +53,65 @@
       : [],
   );
 
+  const START = `// Buys a breakout in an uptrend, and sells under the 50-bar average.
+fn candle() {
+    if position == LONG {
+        return if close < sma(50) { FLAT } else { LONG };
+    }
+    if close > highest_high(20) && close > sma(200) { return LONG; }
+    FLAT
+}
+`;
+
+  /** Checks the code a moment after the last change to it. */
+  $effect(() => {
+    if (editing?.rules.code === undefined) return;
+    const rules = rulesNow();
+    let stale = false;
+    checked = false;
+    const wait = setTimeout(async () => {
+      const found = await desk.api.checkStrategy(rules).catch((e) => ({ line: 0, column: 0, message: String(e) }));
+      if (stale) return;
+      fault = found;
+      checked = true;
+    }, 400);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
+  });
+
+  /** Keeps the code beside the conditions up to date with them. */
+  $effect(() => {
+    if (!reading || !editing || coded) return;
+    const rules = rulesNow();
+    let stale = false;
+    desk.api.strategyCode(rules).then(
+      (written) => { if (!stale) shown = written.code ?? ""; },
+      (e) => { if (!stale) desk.problems = [String(e)]; },
+    );
+    return () => { stale = true; };
+  });
+
+  /** A name that no strategy has yet. */
+  function free(name: string) {
+    const taken = new Set([...saved, ...desk.presets].map((s) => s.name));
+    const cut = name.slice(0, 50);
+    let next = cut;
+    for (let n = 2; taken.has(next); n++) next = `${cut} ${n}`;
+    return next;
+  }
+
+  /** Opens a copy of a strategy as code of the user's own. None is the built-in rule. */
+  const copyAsCode = (rules: T.Rules | null) =>
+    desk.attempt("Writing the code", async () => {
+      const copy = await desk.api.strategyCode(rules);
+      edit({ ...copy, name: free(copy.name || "My strategy") }, "");
+    });
+
   function edit(rules: T.Rules, name: string) {
+    fault = null;
+    checked = false;
     desk.editing = { rules: structuredClone($state.snapshot(rules)) as T.Rules, saved: name, notes: "" };
     stats = null;
     tested = done = "";
@@ -51,6 +121,7 @@
   /** Opens one from the list, to be tested on something it is made for. */
   function pick(rules: T.Rules, name: string) {
     timeframe = desk.timeframe;
+    reading = false;
     const instruments = desk.settings?.instruments ?? [];
     if (rules.session === "london" && instruments.find((i) => i.symbol === symbol)?.class === "stock")
       symbol = instruments.find((i) => i.class !== "stock")?.symbol ?? symbol;
@@ -75,6 +146,7 @@
     desk.attempt("Backtesting", async () => {
       stats = null;
       tested = "";
+      if (coded && (fault = await desk.api.checkStrategy(rulesNow()))) throw `The code has a fault${fault.line ? ` on line ${fault.line}` : ""}: ${fault.message}`;
       stats = (await desk.api.backtest(symbol, timeframe, null, rulesNow())).stats;
       tested = `${symbol} ${timeframeName(timeframe)} · ${stats.bars} bars · run at ${new Date().toLocaleTimeString("en-GB")}`;
     });
@@ -95,8 +167,20 @@
     });
 </script>
 
+{#snippet session()}
+  {#if editing}
+    <label class="cap">Session
+      <select bind:value={editing.rules.session}><option value="new_york">New York</option><option value="london">London</option></select>
+    </label>
+  {/if}
+{/snippet}
+
+{#snippet help()}
+  <details><summary>What the code can use</summary><Markdown text={reference.replace(/^# .*\n/, "")} open={(url) => void desk.openLink(url)} /></details>
+{/snippet}
+
 <aside class="list" aria-label="Your strategies">
-  <div class="ph"><h2>Your strategies</h2><button class="add" aria-label="New strategy" disabled={busy} onclick={() => pick(blank(), "")}>+</button></div>
+  <div class="ph"><h2>Your strategies</h2><span class="new"><button class="add" aria-label="New strategy" title="New, from conditions" disabled={busy} onclick={() => pick(blank(), "")}>+</button><button class="add" title="New, written in code" disabled={busy} onclick={() => pick({ ...blank(), code: START }, "")}>+ Code</button></span></div>
   {#each saved as s (s.name)}
     <button class="row quiet" disabled={busy} aria-pressed={editing?.saved === s.name} onclick={() => pick(s, s.name)}>
       <span class="name">{s.name}</span><span class="muted">{followers(s.name).join(", ") || "Not in use"}</span>
@@ -105,6 +189,7 @@
     <p class="muted empty">None yet. Describe one to Claude, or start from one below.</p>
   {/each}
   <div class="ph start"><h2>Start from</h2></div>
+  <button class="row quiet" disabled={busy} onclick={() => copyAsCode(null)}><span class="name">Built-in trend rule</span></button>
   {#each desk.presets as p (p.name)}
     <button class="row quiet" disabled={busy} onclick={() => pick(p, "")}><span class="name">{p.name}</span></button>
   {/each}
@@ -114,8 +199,8 @@
   <form class="wish" onsubmit={(e) => { e.preventDefault(); void draft(); }}>
     <label class="cap" for="wish">{editing ? "Ask Claude to change it" : "Describe a strategy to Claude"}</label>
     <div class="ask">
-      <textarea id="wish" rows="2" bind:value={wish} disabled={!!editing?.rules.pullback} placeholder={editing?.rules.pullback ? "Claude can't change this one. Its settings are below; press + to have Claude write another." : editing ? "Add a 2% stop, and only buy above the 200-bar average" : "Buy when RSI drops under 30 in an uptrend, sell when it recovers, 3% stop"}></textarea>
-      <button class="primary" disabled={busy || !wish.trim() || !!editing?.rules.pullback}>{desk.busy.startsWith("Claude is") ? "Claude is writing…" : editing ? "Change with Claude" : "Draft with Claude"}</button>
+      <textarea id="wish" rows="2" bind:value={wish} placeholder={coded || editing?.rules.pullback ? "Only trade in the first two hours, and stop after two losses in a day" : editing ? "Add a 2% stop, and only buy above the 200-bar average" : "Buy when RSI drops under 30 in an uptrend, sell when it recovers, 3% stop"}></textarea>
+      <button class="primary" disabled={busy || !wish.trim()}>{desk.busy.startsWith("Claude is") ? "Claude is writing…" : editing ? "Change with Claude" : "Draft with Claude"}</button>
     </div>
   </form>
   {#if editing}
@@ -123,7 +208,9 @@
       {#if editing.notes}<p class="notes">{editing.notes}</p>{/if}
       <div class="fields">
         <label class="cap wide">Name<input required maxlength="60" bind:value={editing.rules.name} /></label>
-        {#if editing.rules.pullback}
+        {#if coded}
+          {@render session()}
+        {:else if editing.rules.pullback}
           <label class="cap">Direction
             <select bind:value={editing.rules.pullback.sides}><option value="both">Long and short</option><option value="long">Long only</option><option value="short">Short only</option></select>
           </label>
@@ -135,12 +222,24 @@
         <label class="cap">Stop loss %<input class="mono" type="number" step="any" min="0" max="99" required bind:value={editing.rules.stop_pct} /></label>
         <label class="cap">Take profit %<input class="mono" type="number" step="any" min="0" max="1000" required bind:value={editing.rules.target_pct} /></label>
         <label class="check"><input type="checkbox" bind:checked={editing.rules.day_trade} /> One trade a day, closed before the session ends</label>
-        <label class="cap">Session
-          <select bind:value={editing.rules.session}><option value="new_york">New York</option><option value="london">London</option></select>
-        </label>
+        {@render session()}
         {/if}
       </div>
-      {#if editing.rules.pullback}
+      {#if !coded}
+        <div class="views" role="group" aria-label="Show">
+          <button type="button" aria-pressed={!reading} onclick={() => (reading = false)}>{editing.rules.pullback ? "Settings" : "Conditions"}</button>
+          <button type="button" aria-pressed={reading} onclick={() => (reading = true)}>Code</button>
+        </div>
+      {/if}
+      {#if coded}
+        {#await editor then { default: CodeEditor }}<CodeEditor label="Code" code={editing.rules.code ?? ""} fault={checked ? fault : null} onchange={(code) => { if (editing) editing.rules.code = code; }} />{/await}
+        <p class={["state", { down: checked && fault }]} role="status">{!checked ? "Checking…" : fault ? `${fault.line ? `Line ${fault.line}: ` : ""}${fault.message}` : "No faults found."}</p>
+        {@render help()}
+      {:else if reading}
+        <div class="ph bare"><span class="muted">This is what it does, written out. Edit a copy to change anything in it.</span><button type="button" class="primary" disabled={busy} onclick={() => copyAsCode(rulesNow())}>Duplicate and edit</button></div>
+        {#await editor then { default: CodeEditor }}<CodeEditor label="Code" code={shown} readonly />{/await}
+        {@render help()}
+      {:else if editing.rules.pullback}
         <section class="about" aria-label="How it trades">
           <p>Buys a dip to the day's VWAP in an uptrend, and sells short a rise to it in a downtrend. The stop is one band beyond the VWAP and moves to the entry price after a gain of 1× the risk. It leaves after two closes on the wrong side of the VWAP, and trades twice a day at most.</p>
           <p class="muted">After GlowVwap by blitz_algo on TradingView, with the author's default settings. Made for 5m and 15m candles of instruments with volume. Here the stop and target are judged at candle closes, not in between.</p>
@@ -164,7 +263,8 @@
       <div class="actions">
         {#if editing.saved}<button type="button" class="quiet" disabled={busy} onclick={() => desk.deleteStrategy(editing.saved)}>Delete</button>{/if}
         <span class="done" role="status">{done}</span>
-        <button type="button" disabled={busy} onclick={exportIt}>Export to MQL5</button>
+        {#if coded}<span class="muted">Strategies in code can't go to MQL5 yet.</span>{/if}
+        <button type="button" disabled={busy || coded} onclick={exportIt}>Export to MQL5</button>
         <button class="primary" disabled={busy}>Save strategy</button>
       </div>
     </form>
@@ -204,6 +304,16 @@
 <style>
   .list { width: 232px; flex: none; overflow: auto; background: var(--surface); border-right: 1px solid var(--line); }
   .add { height: 22px; padding: 0 7px; }
+  .new { display: flex; gap: 4px; }
+  .views { display: flex; }
+  .views button { border-radius: 0; margin-left: -1px; }
+  .views button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+  .views button:last-child { border-radius: 0 3px 3px 0; }
+  .views button[aria-pressed="true"] { background: var(--raised); font-weight: 600; }
+  .bare { border: 0; padding: 0; }
+  .state { margin: -4px 0 0; }
+  details { max-width: 820px; }
+  summary { cursor: pointer; color: var(--brand); padding: 4px 0; }
   .row { display: block; width: 100%; height: auto; padding: 8px 10px; border-width: 0 0 1px; border-radius: 0; border-color: var(--line); text-align: left; white-space: normal; }
   .row span { display: block; }
   .row[aria-pressed="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--brand); }

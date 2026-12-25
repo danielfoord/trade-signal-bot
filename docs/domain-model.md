@@ -11,7 +11,9 @@ Claude gives its judgement and can only hold a new position back.
 | Candle | Open, high, low, close and volume of one bar, by its UTC opening time. |
 | Timeframe | How long a bar lasts: 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. |
 | Series | Candles in time order, each time once. Only closed ones reach the rule. |
-| Strategy | What decides the stance: the built-in rule, or conditions of the user's own. Each instrument follows one. |
+| Strategy | What decides the stance: the built-in rule, or conditions or code of the user's own. Each instrument follows one. |
+| Code | A strategy as a script that gives the stance at each close. Every strategy can be written out as one that decides the same. |
+| Fault | What is wrong with code, and on which line. A strategy with one makes no signal. |
 | Condition | A comparison of two prices or indicators at a candle's close. |
 | Session | A stock exchange's day by its published calendar: New York's, 09:30 to 16:00 or 13:00, or London's, 08:00 to 16:30 or 12:30. |
 | Day before | The last whole day of trading. A day ends at 17:00 in New York, for every instrument. |
@@ -39,12 +41,14 @@ Claude gives its judgement and can only hold a new position back.
 4. Backtests fill at the next bar's open and include costs. They leave out Claude and past blackouts.
 5. The scorecard judges only journalled signals. Nothing is backfilled.
 6. Sample data is never journalled.
-7. If the calendar can't be read and the news guard is on, new positions wait.
+7. Code sees closed candles up to the one it decides, and nothing else: no files, no network, no clock. See
+   `strategy-code.md`.
+8. If the calendar can't be read and the news guard is on, new positions wait.
 
 ## Layers
 
 `domain` holds the above and does no input or output. `application` holds the use cases and the ports they need.
-`infrastructure` implements the ports (files, Twelve Data, Claude, Forex Factory's calendar, the keychain).
+`infrastructure` implements the ports (files, Twelve Data, Claude, the script engine, Forex Factory's calendar, the keychain).
 `src-tauri/src` and `cli` only call the application. In the interface, only `src/lib/tauri.ts` knows of Tauri.
 Tests in both languages fail if a layer reaches the wrong way.
 
@@ -52,3 +56,4 @@ Tests in both languages fail if a layer reaches the wrong way.
 
 A strategy can be exported as an MQL5 indicator with arrows and alerts. It places no trades. Its rules run in code that is
 translated from `domain/src/portable`, which the backtest runs too, so neither can be changed without the other.
+Strategies written in code can't be exported yet.

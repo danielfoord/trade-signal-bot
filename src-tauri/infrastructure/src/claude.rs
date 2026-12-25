@@ -57,8 +57,14 @@ and buy_block_bottom are the edges of the latest order block to buy from: the la
 period bars, until a close below it. sell_block_top and sell_block_bottom mirror that. \
 day_trade true allows one trade a day, closed before the session ends. session is new_york (09:30 to 16:00 there) unless the \
 description is about london (08:00 to 16:30 there), which suits forex and commodities but not US stocks. \
-Put 0 in the field a kind doesn't use. Give it a short name. In notes, say in a few plain sentences what you chose yourself and \
+Put 0 in the field a kind doesn't use. Leave code empty when these conditions can say all that was asked. When they can't, \
+as with anything that is remembered between candles, or when the strategy is already written in code, write it in code instead, by the \
+reference below, and leave the condition lists empty, stop_pct and target_pct 0 and day_trade false. Start the code with a \
+comment that says in a few plain lines what it does, and write it to be read and changed by the user. Give it a short name. In notes, say in a few plain sentences what you chose yourself and \
 what in the description these rules can't express. Never promise that it makes money.";
+
+/// How strategies are written in code. The app shows the user the same.
+const CODE: &str = include_str!("../../../docs/strategy-code.md");
 
 pub struct Anthropic {
     base: String,
@@ -344,7 +350,14 @@ impl Claude for Anthropic {
         Ok(Answer { reply: said.answer, drawings: said.drawings.into_iter().filter_map(request).collect() })
     }
 
-    fn draft(&self, credential: &Credential, model: &str, wish: &str, current: Option<&Rules>) -> Result<Draft, PortError> {
+    fn draft(
+        &self,
+        credential: &Credential,
+        model: &str,
+        wish: &str,
+        current: Option<&Rules>,
+        wrong: Option<(&Rules, &str)>,
+    ) -> Result<Draft, PortError> {
         let kinds = [
             "number",
             "open",
@@ -382,24 +395,40 @@ impl Claude for Anthropic {
             "open_long": list,
             "close_long": list,
             "open_short": list,
-            "close_short": list
+            "close_short": list,
+            "code": {"type": "string"}
         }));
         let schema = object(json!({"rules": rules, "notes": {"type": "string"}}));
-        let question = match current {
+        // Code is easier to read as it is than inside JSON.
+        let shown = |rules: &Rules| match &rules.code {
+            Some(code) => Ok(format!("{}, in code, for the {} session:\n{code}", rules.name, rules.session.name())),
+            None => serde_json::to_string(rules).map_err(|e| PortError(e.to_string())),
+        };
+        let mut question = match current {
             Some(rules) => {
-                let rules = serde_json::to_string(rules).map_err(|e| PortError(e.to_string()))?;
+                let rules = shown(rules)?;
                 format!("The strategy as it is now:\n{rules}\n\nChange it like this, and keep the rest:\n{wish}")
             }
             None => wish.to_owned(),
         };
-        let text = self.ask_for(credential, model, DRAFT, json!([{"role": "user", "content": question}]), schema)?;
+        if let Some((tried, why)) = wrong {
+            question += &format!("\n\nAn earlier try was this:\n{}\n\nIt doesn't work: {why}\nPut that right.", shown(tried)?);
+        }
+        let system = format!("{DRAFT}\n\n{CODE}");
+        let text = self.ask_for(credential, model, &system, json!([{"role": "user", "content": question}]), schema)?;
         #[derive(Deserialize)]
         struct Said {
             rules: Rules,
             notes: String,
         }
-        let said: Said = serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's strategy can't be read: {e}")))?;
-        Ok(Draft { rules: said.rules, notes: said.notes })
+        let Said { mut rules, notes } =
+            serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's strategy can't be read: {e}")))?;
+        rules.code = rules.code.filter(|code| !code.trim().is_empty());
+        if rules.code.is_some() {
+            // The code decides alone, whatever else was filled in.
+            rules = Rules { name: rules.name, session: rules.session, code: rules.code, ..Rules::default() };
+        }
+        Ok(Draft { rules, notes })
     }
 }
 
@@ -510,14 +539,24 @@ mod tests {
         let text = json!({"rules": rules, "notes": "I chose the stop."}).to_string();
         let (base, served) = server::once(200, &answered(&text));
         let key = Credential::ApiKey("sk".into());
-        let draft = Anthropic { base }.draft(&key, "m", "buy dips", None).unwrap();
+        let draft = Anthropic { base }.draft(&key, "m", "buy dips", None, None).unwrap();
         assert_eq!(draft.rules.validate(), Ok(()));
         assert_eq!(draft.rules.sentences()[0], "Go long when RSI(14) crosses above 30");
         assert!(!served.join().unwrap().contains("as it is now"));
         let (base, served) = server::once(200, &answered(&text));
-        Anthropic { base }.draft(&key, "m", "tighter stop", Some(&draft.rules)).unwrap();
+        Anthropic { base }.draft(&key, "m", "tighter stop", Some(&draft.rules), None).unwrap();
         let asked = served.join().unwrap();
         assert!(asked.contains("as it is now") && asked.contains("Dips") && asked.contains("tighter stop"));
+        // In code, which stands alone.
+        let mut coded = rules.clone();
+        coded["code"] = "fn candle() { FLAT }".into();
+        let text = json!({"rules": coded, "notes": ""}).to_string();
+        let (base, served) = server::once(200, &answered(&text));
+        let tried = Rules { name: "T".into(), code: Some("fn candle() { UP }".into()), ..Rules::default() };
+        let draft = Anthropic { base }.draft(&key, "m", "w", None, Some((&tried, "there is nothing called UP"))).unwrap();
+        assert_eq!((draft.rules.validate(), draft.rules.code.as_deref()), (Ok(()), Some("fn candle() { FLAT }")));
+        let asked = served.join().unwrap();
+        assert!(asked.contains("{ UP }") && asked.contains("nothing called UP") && asked.contains("highest_high(n)"));
     }
 
     #[test]

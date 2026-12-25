@@ -14,7 +14,7 @@ use signaldesk_domain::{
     market::{Instrument, Series, Timeframe},
     settings::Settings,
     signal::{Action, Proposal, Signal},
-    strategy::Stance,
+    strategy::{Plan, Stance},
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -43,8 +43,7 @@ impl RunReport {
 /// How many candles Claude gets to see.
 const SEEN_BY_CLAUDE: usize = 60;
 
-pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Series, timeframe: Timeframe) -> Option<Snapshot> {
-    let plan = settings.plan(instrument);
+pub(crate) fn snapshot(plan: Plan, instrument: &Instrument, series: &Series, timeframe: Timeframe) -> Option<Snapshot> {
     let candles = series.candles();
     let last = series.last()?;
     let i = candles.len() - 1;
@@ -100,7 +99,10 @@ impl Desk {
         review: bool,
     ) -> Result<(Outcome, Vec<AppError>), AppError> {
         let series = self.series(settings, instrument, timeframe)?;
-        let proposal = Proposal::from_rule(&series, settings.plan(instrument), instrument, timeframe)?;
+        let plan = settings.plan(instrument);
+        let run = self.run_code(plan, instrument, &series, timeframe)?;
+        let plan = plan.after(run.as_ref());
+        let proposal = Proposal::from_rule(&series, plan, instrument, timeframe)?;
         let journalled = journal.iter().find(|s| s.symbol == instrument.symbol && s.timeframe == timeframe && s.time == proposal.time());
         let mut warnings = Vec::new();
         if let (Some(signal), false) = (journalled, settings.sample_data) {
@@ -113,7 +115,7 @@ impl Desk {
             return Ok((Outcome { signal, known: false, waiting: Some(waiting) }, warnings));
         }
         // A failed review journals nothing, so that the next run tries again.
-        let said = match snapshot(settings, instrument, &series, timeframe) {
+        let said = match snapshot(plan, instrument, &series, timeframe) {
             Some(mut snapshot) if review && proposal.needs_review() && blackout.is_none() => {
                 let key = self.credential()?;
                 if settings.news_in_review && !settings.sample_data {

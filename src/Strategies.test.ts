@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App.svelte";
@@ -185,7 +186,6 @@ it("shows a VWAP pullback's own settings and tests it on short candles", async (
   await click(glow.name);
   expect(screen.queryByLabelText("Stop loss %")).toBeNull();
   expect(screen.queryByText("Add condition")).toBeNull();
-  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Claude/ }).disabled).toBe(true);
   await fireEvent.change(screen.getByRole("combobox", { name: "Direction" }), { target: { value: "long" } });
   await fireEvent.input(screen.getByLabelText("Take profit, × risk"), { target: { value: "1.5" } });
   await click("Backtest", "Test and use");
@@ -194,4 +194,54 @@ it("shows a VWAP pullback's own settings and tests it on short candles", async (
   await click("Save strategy");
   await screen.findByText("Saved.");
   expect((await api.settings()).strategies[0]!.pullback).toEqual({ sides: "long", bias: "block", target_r: 1.5 });
+});
+
+/** The text in the code editor, once it is there. */
+const code = async () => EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Code" }))!;
+const write = async (text: string) => {
+  const view = await code();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+};
+
+it("shows the code of a strategy, and has a copy of it edited, tested and saved", async () => {
+  const api = await open();
+  const backtest = vi.spyOn(api, "backtest");
+  await click(ORB);
+  await click("Code", "Show");
+  await waitFor(async () => expect((await code()).state.doc.toString()).toContain(`// ${ORB}.`));
+  expect((await code()).state.readOnly).toBe(true);
+  await click("Duplicate and edit");
+  await waitFor(async () => expect((await code()).state.readOnly).toBe(false));
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(`${ORB} 2`);
+  await screen.findByText("No faults found.");
+  await write("fn candle() {\n    oops\n}");
+  await screen.findByText("Line 2: there is nothing called oops");
+  // It is marked where it is, and doesn't get as far as a backtest.
+  await waitFor(() => expect(document.querySelector(".cm-lintRange-error")?.textContent).toBe("oops"));
+  await click("Backtest", "Test and use");
+  expect((await screen.findByRole("alert")).textContent).toContain("line 2");
+  expect(backtest).not.toHaveBeenCalled();
+  await write("fn candle() { LONG }");
+  await screen.findByText("No faults found.");
+  await click("Backtest", "Test and use");
+  await screen.findByText(/110 bars · run at/);
+  expect(backtest.mock.lastCall?.[3]).toMatchObject({ code: "fn candle() { LONG }", open_long: [] });
+  expect(button("Export to MQL5").disabled).toBe(true);
+  await click("Save strategy");
+  await screen.findByText("Saved.");
+  expect((await api.settings()).strategies).toMatchObject([{ name: `${ORB} 2`, code: "fn candle() { LONG }" }]);
+});
+
+it("starts one in code, from nothing or from the built-in rule, and has Claude change it", async () => {
+  const api = await open();
+  const drafted = vi.spyOn(api, "draftStrategy");
+  await click("+ Code");
+  expect((await code()).state.doc.toString()).toContain("fn candle()");
+  await click("Built-in trend rule");
+  await waitFor(async () => expect((await code()).state.doc.toString()).toContain("// Built-in trend rule."));
+  await fireEvent.input(screen.getByRole("textbox", { name: /Claude/ }), { target: { value: "stop after two losses" } });
+  await click("Change with Claude");
+  await waitFor(async () => expect((await code()).state.doc.toString()).toContain("// Changed for “stop after two losses”."));
+  expect(drafted.mock.lastCall?.[1]?.code).toContain("// Built-in trend rule.");
+  expect(screen.getByText("What the code can use")).toBeTruthy();
 });

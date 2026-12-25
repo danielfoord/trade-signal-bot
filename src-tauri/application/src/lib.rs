@@ -22,8 +22,8 @@ pub use reports::Tested;
 pub use views::{BacktestView, ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{
-    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, SampleData, Secrets, SentimentStore,
-    SettingsStore, Webhook,
+    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, SampleData, Scripts, Secrets,
+    SentimentStore, SettingsStore, Webhook,
 };
 
 /// Everything the use cases work with.
@@ -42,4 +42,5 @@ pub struct Desk {
     pub calendar_feed: Box<dyn CalendarFeed>,
     pub calendar_store: Box<dyn CalendarStore>,
     pub exporter: Box<dyn Exporter>,
+    pub scripts: Box<dyn Scripts>,
 }

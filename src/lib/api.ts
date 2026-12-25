@@ -18,6 +18,10 @@ export interface Api {
   backtest(symbol: string, timeframe: T.Timeframe, last: number | null, rules: T.Rules | null): Promise<T.Backtest>;
   /** Ready-made strategies to start from. */
   presets(): Promise<T.Rules[]>;
+  /** The same strategy written out as code. Without one it is the built-in rule. */
+  strategyCode(rules: T.Rules | null): Promise<T.Rules>;
+  /** What is wrong with a strategy's code, if anything. */
+  checkStrategy(rules: T.Rules): Promise<T.Fault | null>;
   /** Claude turns words into a strategy, or changes the `current` one. Nothing is saved. */
   draftStrategy(wish: string, current: T.Rules | null): Promise<T.Draft>;
   /** Writes an indicator for MetaTrader 5 and gives the file. */

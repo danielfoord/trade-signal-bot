@@ -1,3 +1,4 @@
+use crate::code::Fault;
 use std::fmt;
 
 /// A rule of the domain that something would break.
@@ -9,6 +10,8 @@ pub enum DomainError {
     /// The strategy is fine, but not for this chart.
     Unfit(&'static str),
     InvalidSettings(String),
+    /// A strategy's code doesn't work.
+    Code(Fault),
     UnknownInstrument(String),
     InvalidDrawing(String),
     NotEnoughCandles {
@@ -24,6 +27,7 @@ impl fmt::Display for DomainError {
             Self::InvalidCandle(why) => write!(f, "bad candle: {why}"),
             Self::InvalidStrategy(why) => write!(f, "bad strategy: {why}"),
             Self::Unfit(why) => f.write_str(why),
+            Self::Code(fault) => write!(f, "{fault}"),
             Self::InvalidSettings(why) => write!(f, "bad settings: {why}"),
             Self::UnknownInstrument(s) => write!(f, "{s} is not on the watchlist"),
             Self::InvalidDrawing(why) => write!(f, "drawing left out: {why}"),

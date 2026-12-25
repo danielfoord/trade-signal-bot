@@ -5,6 +5,7 @@
 
 pub mod backtest;
 pub mod calendar;
+pub mod code;
 pub mod drawing;
 pub mod error;
 pub mod indicators;

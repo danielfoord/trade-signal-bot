@@ -47,3 +47,7 @@ workspace = true
 codegen-units = 1
 lto = "thin"
 strip = true
+
+# Strategies written in code are too slow to try without this.
+[profile.dev.package.rhai]
+opt-level = 3

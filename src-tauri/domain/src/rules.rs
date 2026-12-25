@@ -124,6 +124,16 @@ impl Operand {
         }
     }
 
+    /// The candles needed before it is ready.
+    pub fn warm_up(self) -> usize {
+        if self.opening().is_some() { 1 } else { self.parts().1 + 1 }
+    }
+
+    /// Whether it shares the scale of the price, and isn't the price itself.
+    pub fn on_the_price(self) -> bool {
+        !matches!(self, Self::Number { .. } | Self::Open | Self::High | Self::Low | Self::Close | Self::Rsi { .. })
+    }
+
     /// None where it isn't ready yet.
     pub fn values(self, series: &Series, session: Session) -> Vec<Option<f64>> {
         let (kind, period, number) = self.parts();
@@ -263,6 +273,9 @@ pub struct Rules {
     /// Decides in place of all the above, except the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pullback: Option<Pullback>,
+    /// Decides in place of all the above, except the name and the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// The conditions as the portable code takes them, one entry each.
@@ -288,6 +301,15 @@ impl Rules {
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > LONGEST_NAME || name.chars().any(char::is_control) {
             return fail("give it a name of at most 60 characters");
+        }
+        if let Some(code) = &self.code {
+            if *self != (Self { name: self.name.clone(), session: self.session, code: self.code.clone(), ..Self::default() }) {
+                return fail("a strategy written in code has no conditions, stop or target of its own");
+            }
+            if code.trim().is_empty() || code.chars().count() > crate::code::LONGEST_CODE {
+                return fail("its code is empty or too long");
+            }
+            return Ok(());
         }
         if let Some(pullback) = self.pullback {
             if *self != (Self { name: self.name.clone(), pullback: self.pullback, ..Self::default() }) {
@@ -339,27 +361,8 @@ impl Rules {
     /// The averages, highs and lows it uses, each once.
     pub(crate) fn on_the_price(&self) -> Vec<Operand> {
         let mut found = Vec::new();
-        for o in self.operands() {
-            let drawn = matches!(
-                o,
-                Operand::Sma { .. }
-                    | Operand::Ema { .. }
-                    | Operand::HighestHigh { .. }
-                    | Operand::LowestLow { .. }
-                    | Operand::OpeningHigh { .. }
-                    | Operand::OpeningLow { .. }
-                    | Operand::PreviousHigh
-                    | Operand::PreviousLow
-                    | Operand::BollingerUpper { .. }
-                    | Operand::BollingerLower { .. }
-                    | Operand::VwapFromLow { .. }
-                    | Operand::VwapFromHigh { .. }
-                    | Operand::BuyBlockTop { .. }
-                    | Operand::BuyBlockBottom { .. }
-                    | Operand::SellBlockTop { .. }
-                    | Operand::SellBlockBottom { .. }
-            );
-            if drawn && !found.contains(&o) {
+        for o in self.operands().filter(|o| o.on_the_price()) {
+            if !found.contains(&o) {
                 found.push(o);
             }
         }
@@ -381,11 +384,16 @@ impl Rules {
     }
 
     pub(crate) fn weighs_by_volume(&self) -> bool {
-        self.pullback.is_some() || self.operands().any(|o| matches!(o, Operand::VwapFromLow { .. } | Operand::VwapFromHigh { .. }))
+        self.code.as_ref().is_some_and(|c| crate::code::mentions(c, &["volume", "vwap_from_low", "vwap_from_high"]))
+            || self.pullback.is_some()
+            || self.operands().any(|o| matches!(o, Operand::VwapFromLow { .. } | Operand::VwapFromHigh { .. }))
     }
 
     /// What it does, a sentence for each part.
     pub fn sentences(&self) -> Vec<String> {
+        if let Some(code) = &self.code {
+            return crate::code::about(code);
+        }
         if let Some(Pullback { sides, bias, target_r }) = self.pullback {
             let side = match sides {
                 Sides::Both => "Go long in an uptrend or short in a downtrend",
@@ -432,6 +440,9 @@ impl Rules {
 
     /// Whether it would open a short where that is allowed.
     pub(crate) fn goes_short(&self) -> bool {
+        if let Some(code) = &self.code {
+            return crate::code::mentions(code, &["SHORT"]);
+        }
         self.pullback.map_or(!self.open_short.is_empty(), |p| p.sides != Sides::Long)
     }
 
@@ -445,7 +456,9 @@ impl Rules {
 
     /// Whether candles of this length, of such an instrument, can show what it looks at.
     pub fn fits(&self, timeframe: Timeframe, class: AssetClass) -> Result<(), DomainError> {
-        let of_a_session = self.day_trade || self.operands().any(|o| o.opening().is_some());
+        let says = |words: &[&str]| self.code.as_ref().is_some_and(|c| crate::code::mentions(c, words));
+        let coded = says(&["new_session", "session_over", "session_minutes", "opening_high", "opening_low"]);
+        let of_a_session = coded || self.day_trade || self.operands().any(|o| o.opening().is_some());
         if of_a_session && self.session == Session::London && class == AssetClass::Stock {
             return Err(DomainError::Unfit(
                 "this strategy follows the London session, which opens before US stocks trade: use it for forex or commodities",
@@ -456,7 +469,10 @@ impl Rules {
             return Err(DomainError::Unfit("this strategy follows the day's VWAP, so it needs shorter candles: use 5m or 15m"));
         }
         let range = self.operands().filter_map(Operand::opening).all(|minutes| minutes % bar == 0);
-        let by_the_day = self.day_trade || self.operands().any(|o| matches!(o, Operand::PreviousHigh | Operand::PreviousLow));
+        let by_the_day = coded
+            || says(&["previous_high", "previous_low"])
+            || self.day_trade
+            || self.operands().any(|o| matches!(o, Operand::PreviousHigh | Operand::PreviousLow));
         if range && (!by_the_day || bar <= 60) {
             return Ok(());
         }
@@ -696,6 +712,7 @@ mod tests {
             open_short: when(Ema { period: 5 }, CrossesBelow, Sma { period: 20 }),
             close_short: when(Close, Above, HighestHigh { period: 10 }),
             pullback: None,
+            code: None,
         }
     }
 

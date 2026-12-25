@@ -8,6 +8,7 @@ mod http;
 mod keychain;
 mod mql5;
 mod sample;
+mod scripts;
 mod twelve_data;
 mod webhook;
 
@@ -21,6 +22,7 @@ pub use files::{CsvCandles, JsonCalendar, JsonSentiments, JsonlJournal, TomlSett
 pub use keychain::{Keychain, Vault};
 pub use mql5::{Mql5, indicator};
 pub use sample::Sample;
+pub use scripts::Rhai;
 pub use twelve_data::TwelveData;
 pub use webhook::HttpWebhook;
 
@@ -58,6 +60,7 @@ pub fn desk(folder: &Path) -> Desk {
         calendar_feed: Box::new(ForexFactory::default()),
         calendar_store: Box::new(JsonCalendar::new(folder.join("calendar.json"))),
         exporter: Box::new(Mql5::new(downloads().unwrap_or_else(|| folder.join("exports")))),
+        scripts: Box::new(Rhai),
     }
 }
 

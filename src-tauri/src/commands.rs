@@ -7,6 +7,7 @@ use signaldesk_application::{
     ports::{Draft, Secret, SignInStep},
 };
 use signaldesk_domain::{
+    code::Fault,
     market::{Symbol, Timeframe},
     rules::Rules,
     schedule,
@@ -154,6 +155,18 @@ pub async fn backtest(
 #[tauri::command]
 pub fn presets() -> Vec<Rules> {
     signaldesk_domain::rules::presets()
+}
+
+/// The same strategy as code. Without `rules` it is the built-in rule, with the numbers from Settings.
+#[tauri::command]
+pub async fn strategy_code(state: State<'_, App>, rules: Option<Rules>) -> Result<Rules, Failure> {
+    work(&state, move |d| d.strategy_code(rules.as_ref())).await
+}
+
+/// What is wrong with a strategy's code, if anything.
+#[tauri::command]
+pub async fn check_strategy(state: State<'_, App>, rules: Rules) -> Result<Option<Fault>, Failure> {
+    work(&state, move |d| Ok(d.check_strategy(&rules))).await
 }
 
 #[tauri::command]
