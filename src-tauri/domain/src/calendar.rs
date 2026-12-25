@@ -110,7 +110,7 @@ mod tests {
     use crate::market::{Costs, Symbol, fixtures::day};
 
     fn instrument(symbol: &str, class: AssetClass) -> Instrument {
-        Instrument { symbol: Symbol::new(symbol).unwrap(), class, costs: Costs::default() }
+        Instrument { symbol: Symbol::new(symbol).unwrap(), class, strategy: None, costs: Costs::default() }
     }
 
     fn event(currency: &str, impact: Impact, minute: i64) -> Event {

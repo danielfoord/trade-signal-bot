@@ -2,7 +2,7 @@
 
 use crate::{
     market::{Instrument, Series, Timeframe},
-    strategy::{Stance, Strategy},
+    strategy::{Plan, Stance},
 };
 use chrono::NaiveDateTime;
 use serde::Serialize;
@@ -63,8 +63,8 @@ struct Position {
 }
 
 /// Runs the rule over the candles from `from` on, starting with no position.
-pub fn run(series: &Series, strategy: &Strategy, instrument: &Instrument, timeframe: Timeframe, from: usize) -> Report {
-    let stances = strategy.stances(series, instrument.class.can_short());
+pub fn run(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe, from: usize) -> Report {
+    let stances = plan.stances(series, instrument.class.can_short());
     simulate(series, &stances, instrument, timeframe, from)
 }
 
@@ -167,7 +167,10 @@ fn yearly_pct(equity: f64, years: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::market::{AssetClass, Candle, Costs, Symbol, fixtures::day};
+    use crate::{
+        market::{AssetClass, Candle, Costs, Symbol, fixtures::day},
+        strategy::Strategy,
+    };
 
     #[test]
     fn a_yearly_rate_compounds_and_is_not_guessed_from_a_few_days() {
@@ -182,7 +185,7 @@ mod tests {
     }
 
     fn instrument(cost_bps: f64, financing_bps: f64) -> Instrument {
-        Instrument { symbol: Symbol::new("T").unwrap(), class: AssetClass::Forex, costs: Costs { cost_bps, financing_bps } }
+        Instrument { symbol: Symbol::new("T").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs { cost_bps, financing_bps } }
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -226,6 +229,6 @@ mod tests {
     #[test]
     fn too_little_to_run_gives_nothing() {
         let s = bars(&[(1.0, 1.0)]);
-        assert_eq!(run(&s, &Strategy::default(), &instrument(0.0, 0.0), Timeframe::D1, 0), Report::default());
+        assert_eq!(run(&s, Plan::from(&Strategy::default()), &instrument(0.0, 0.0), Timeframe::D1, 0), Report::default());
     }
 }

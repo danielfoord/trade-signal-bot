@@ -7,6 +7,7 @@ use signaldesk_domain::{
     market::{AssetClass, Candle},
     scorecard::Scorecard,
     signal::{Action, Signal},
+    strategy::Line,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -37,8 +38,11 @@ pub struct ChartView {
     pub symbol: String,
     pub timeframe: &'static str,
     pub candles: Vec<Candle>,
-    pub fast: Vec<Option<f64>>,
-    pub slow: Vec<Option<f64>>,
+    /// The strategy the instrument follows, and what it does in words.
+    pub strategy: String,
+    pub rule: Vec<String>,
+    pub lines: Vec<Line>,
+    pub rsi_period: usize,
     pub rsi: Vec<Option<f64>>,
     pub atr: Option<f64>,
     pub marks: Vec<Mark>,

@@ -89,3 +89,24 @@ pub fn lowest(values: &[f64], n: usize, out: &mut [f64]) {
         }
     }
 }
+
+/// The highest (`upper`) or lowest price of the first `minutes` of each session, from the bar after them to the session's
+/// end. `session` has the minutes from the session's start to each bar's, or -1 outside. Zero where there is none, as when
+/// the first bar is missing.
+pub fn opening_range(values: &[f64], session: &[i32], minutes: usize, upper: bool, out: &mut [f64]) {
+    let mut reached: f64 = 0.0;
+    for i in 0..values.len() {
+        out[i] = 0.0;
+        if session[i] == 0 {
+            reached = values[i];
+        } else if session[i] < 0 || (i > 0 && session[i] < session[i - 1]) {
+            reached = 0.0;
+        } else if session[i] < minutes as i32 {
+            if reached > 0.0 {
+                reached = if upper { reached.max(values[i]) } else { reached.min(values[i]) };
+            }
+        } else {
+            out[i] = reached;
+        }
+    }
+}

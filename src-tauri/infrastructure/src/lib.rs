@@ -6,6 +6,7 @@ mod claude;
 mod files;
 mod http;
 mod keychain;
+mod mql5;
 mod sample;
 mod twelve_data;
 mod webhook;
@@ -18,13 +19,14 @@ pub use calendar::ForexFactory;
 pub use claude::Anthropic;
 pub use files::{CsvCandles, JsonCalendar, JsonSentiments, JsonlJournal, TomlSettings};
 pub use keychain::{Keychain, Vault};
+pub use mql5::{Mql5, indicator};
 pub use sample::Sample;
 pub use twelve_data::TwelveData;
 pub use webhook::HttpWebhook;
 
 use chrono::{NaiveDateTime, Utc};
 use signaldesk_application::{Desk, ports::Clock};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct SystemClock;
 
@@ -32,6 +34,11 @@ impl Clock for SystemClock {
     fn now(&self) -> NaiveDateTime {
         Utc::now().naive_utc()
     }
+}
+
+/// Where the user looks for files.
+fn downloads() -> Option<PathBuf> {
+    std::env::home_dir().map(|home| home.join("Downloads")).filter(|folder| folder.is_dir())
 }
 
 /// The application with its real adapters, keeping everything in `folder`.
@@ -50,6 +57,7 @@ pub fn desk(folder: &Path) -> Desk {
         sentiments: Box::new(JsonSentiments::new(folder.join("sentiment"))),
         calendar_feed: Box::new(ForexFactory::default()),
         calendar_store: Box::new(JsonCalendar::new(folder.join("calendar.json"))),
+        exporter: Box::new(Mql5::new(downloads().unwrap_or_else(|| folder.join("exports")))),
     }
 }
 

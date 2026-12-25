@@ -17,6 +17,7 @@ pub mod rules;
 pub mod schedule;
 pub mod scorecard;
 pub mod sentiment;
+pub mod session;
 pub mod settings;
 pub mod signal;
 pub mod strategy;

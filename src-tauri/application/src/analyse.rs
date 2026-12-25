@@ -44,13 +44,12 @@ impl RunReport {
 const SEEN_BY_CLAUDE: usize = 60;
 
 pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Series, timeframe: Timeframe) -> Option<Snapshot> {
-    let strategy = settings.strategy;
+    let plan = settings.plan(instrument);
     let candles = series.candles();
-    let closes = series.closes();
     let last = series.last()?;
     let i = candles.len() - 1;
-    let stances = strategy.stances(series, instrument.class.can_short());
-    let recent = backtest::run(series, &strategy, instrument, timeframe, candles.len() * 7 / 10);
+    let stances = plan.stances(series, instrument.class.can_short());
+    let recent = backtest::run(series, plan, instrument, timeframe, candles.len() * 7 / 10);
     Some(Snapshot {
         symbol: instrument.symbol.to_string(),
         timeframe: timeframe.name(),
@@ -58,9 +57,9 @@ pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Se
         rule_previous: stances[i.saturating_sub(1)],
         rule_target: stances[i],
         close: last.close,
-        fast_sma: indicators::sma(&closes, strategy.fast)[i],
-        slow_sma: indicators::sma(&closes, strategy.slow)[i],
-        rsi: indicators::rsi(&closes, strategy.rsi_period)[i],
+        rule: plan.sentences(),
+        indicators: plan.lines(series).into_iter().map(|l| (l.name, l.values[i])).collect(),
+        rsi: plan.rsi(series)[i],
         atr_14: indicators::atr(candles, 14)[i],
         last_candles: candles[candles.len().saturating_sub(SEEN_BY_CLAUDE)..].to_vec(),
         backtest_recent: recent.stats,
@@ -101,7 +100,7 @@ impl Desk {
         review: bool,
     ) -> Result<(Outcome, Vec<AppError>), AppError> {
         let series = self.series(settings, instrument, timeframe)?;
-        let proposal = Proposal::from_rule(&series, &settings.strategy, instrument, timeframe)?;
+        let proposal = Proposal::from_rule(&series, settings.plan(instrument), instrument, timeframe)?;
         let journalled = journal.iter().find(|s| s.symbol == instrument.symbol && s.timeframe == timeframe && s.time == proposal.time());
         let mut warnings = Vec::new();
         if let (Some(signal), false) = (journalled, settings.sample_data) {

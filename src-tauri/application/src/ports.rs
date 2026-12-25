@@ -9,11 +9,13 @@ use signaldesk_domain::{
     drawing::Shape,
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::Review,
+    rules::Rules,
     sentiment::Sentiment,
     settings::Settings,
     signal::Signal,
     strategy::Stance,
 };
+use std::path::PathBuf;
 
 /// The things that are never written to the settings file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -98,8 +100,10 @@ pub struct Snapshot {
     pub rule_previous: Stance,
     pub rule_target: Stance,
     pub close: f64,
-    pub fast_sma: Option<f64>,
-    pub slow_sma: Option<f64>,
+    /// What the rule does, in words.
+    pub rule: Vec<String>,
+    /// The latest value of each average, high or low that the rule uses.
+    pub indicators: Vec<(String, Option<f64>)>,
     pub rsi: Option<f64>,
     pub atr_14: Option<f64>,
     pub last_candles: Vec<Candle>,
@@ -137,6 +141,22 @@ pub trait Claude: Send + Sync {
         question: &str,
         on_reply: &mut dyn FnMut(&str),
     ) -> Result<Answer, PortError>;
+    /// Turns a description into rules. `current` is the strategy to change, if it isn't a new one. The rules may not be valid.
+    fn draft(&self, credential: &Credential, model: &str, wish: &str, current: Option<&Rules>) -> Result<Draft, PortError>;
+}
+
+/// A strategy drafted from the user's words.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Draft {
+    pub rules: Rules,
+    /// What was chosen for the user, or can't be said in rules.
+    pub notes: String,
+}
+
+/// Writes strategies in the language of another program.
+pub trait Exporter: Send + Sync {
+    /// An MQL5 indicator for MetaTrader 5. Gives the file it wrote.
+    fn mql5(&self, rules: &Rules) -> Result<PathBuf, PortError>;
 }
 
 pub trait Webhook: Send + Sync {

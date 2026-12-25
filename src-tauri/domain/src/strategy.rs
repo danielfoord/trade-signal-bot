@@ -1,6 +1,12 @@
-//! The rule: the direction of two moving averages, with an RSI filter on new positions.
+//! What decides the position: the built-in rule, which is the direction of two moving averages with an RSI filter on
+//! new positions, or rules of the user's own.
 
-use crate::{DomainError, market::Series, portable::ma_crossover::ma_crossover};
+use crate::{
+    DomainError, indicators,
+    market::Series,
+    portable::ma_crossover::ma_crossover,
+    rules::{Operand, Rules},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -49,6 +55,86 @@ impl Strategy {
         let mut signs = vec![0; closes.len()];
         ma_crossover(&closes, self.fast, self.slow, self.rsi_period, self.rsi_max_long, self.rsi_min_short, can_short, &mut signs);
         signs.into_iter().map(Stance::from_sign).collect()
+    }
+}
+
+/// The strategy an instrument follows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Plan<'a> {
+    BuiltIn(&'a Strategy),
+    Own(&'a Rules),
+}
+
+impl<'a> From<&'a Strategy> for Plan<'a> {
+    fn from(strategy: &'a Strategy) -> Self {
+        Self::BuiltIn(strategy)
+    }
+}
+
+impl<'a> From<&'a Rules> for Plan<'a> {
+    fn from(rules: &'a Rules) -> Self {
+        Self::Own(rules)
+    }
+}
+
+/// An indicator of a strategy, for the chart. None where it isn't ready yet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Line {
+    pub name: String,
+    pub values: Vec<Option<f64>>,
+}
+
+impl Plan<'_> {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::BuiltIn(_) => "Built-in trend rule",
+            Self::Own(rules) => &rules.name,
+        }
+    }
+
+    /// What it does, a sentence for each part.
+    pub fn sentences(&self) -> Vec<String> {
+        match self {
+            Self::BuiltIn(s) => vec![
+                format!("Long while SMA({}) is above SMA({}), otherwise short, or flat for stocks", s.fast, s.slow),
+                format!("No new long above RSI({}) {}, no new short below {}", s.rsi_period, s.rsi_max_long, s.rsi_min_short),
+            ],
+            Self::Own(rules) => rules.sentences(),
+        }
+    }
+
+    pub fn warm_up(&self) -> usize {
+        match self {
+            Self::BuiltIn(strategy) => strategy.warm_up(),
+            Self::Own(rules) => rules.warm_up(),
+        }
+    }
+
+    pub fn stances(&self, series: &Series, can_short: bool) -> Vec<Stance> {
+        match self {
+            Self::BuiltIn(strategy) => strategy.stances(series, can_short),
+            Self::Own(rules) => rules.stances(series, can_short),
+        }
+    }
+
+    /// The indicators it uses that share the scale of the price.
+    pub fn lines(&self, series: &Series) -> Vec<Line> {
+        let operands = match self {
+            Self::BuiltIn(s) => vec![Operand::Sma { period: s.fast }, Operand::Sma { period: s.slow }],
+            Self::Own(rules) => rules.on_the_price(),
+        };
+        operands.into_iter().map(|o| Line { name: o.to_string(), values: o.values(series) }).collect()
+    }
+
+    pub fn rsi_period(&self) -> usize {
+        match self {
+            Self::BuiltIn(strategy) => strategy.rsi_period,
+            Self::Own(rules) => rules.rsi_period().unwrap_or(14),
+        }
+    }
+
+    pub fn rsi(&self, series: &Series) -> Vec<Option<f64>> {
+        indicators::rsi(&series.closes(), self.rsi_period())
     }
 }
 

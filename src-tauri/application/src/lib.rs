@@ -8,6 +8,7 @@ mod news;
 pub mod ports;
 mod reports;
 mod setup;
+mod strategies;
 mod views;
 
 #[cfg(test)]
@@ -20,7 +21,7 @@ pub use news::{Agenda, Blackout};
 pub use views::{ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{
-    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Journal, MarketData, SampleData, Secrets, SentimentStore,
+    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, SampleData, Secrets, SentimentStore,
     SettingsStore, Webhook,
 };
 
@@ -39,4 +40,5 @@ pub struct Desk {
     pub sentiments: Box<dyn SentimentStore>,
     pub calendar_feed: Box<dyn CalendarFeed>,
     pub calendar_store: Box<dyn CalendarStore>,
+    pub exporter: Box<dyn Exporter>,
 }

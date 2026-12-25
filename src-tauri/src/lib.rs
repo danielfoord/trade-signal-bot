@@ -46,6 +46,8 @@ pub fn run() {
             commands::watchlist,
             commands::chart,
             commands::backtest,
+            commands::draft_strategy,
+            commands::export_mql5,
             commands::scorecard,
             commands::agenda,
             commands::sentiment,

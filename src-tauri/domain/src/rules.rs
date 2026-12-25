@@ -1,6 +1,11 @@
 //! A strategy of the user's own: when to open and close, as conditions on prices and indicators.
 
-use crate::{DomainError, market::Series, portable::rules::rules, strategy::Stance};
+use crate::{
+    DomainError,
+    market::{Candle, Series},
+    portable::rules::{operand, rules},
+    strategy::Stance,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -54,6 +59,21 @@ impl Operand {
             Self::LowestLow { period } => (9, period, 0.0),
         }
     }
+
+    /// None where it isn't ready yet.
+    pub fn values(self, series: &Series) -> Vec<Option<f64>> {
+        let (kind, period, number) = self.parts();
+        let [opens, highs, lows, closes] = prices(series);
+        let mut out = vec![0.0; series.len()];
+        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &mut out);
+        out.into_iter().enumerate().map(|(i, v)| (i >= ready).then_some(v)).collect()
+    }
+}
+
+/// Opens, highs, lows and closes.
+fn prices(series: &Series) -> [Vec<f64>; 4] {
+    let of = |price: fn(&Candle) -> f64| series.candles().iter().map(price).collect();
+    [of(|c| c.open), of(|c| c.high), of(|c| c.low), of(|c| c.close)]
 }
 
 impl fmt::Display for Operand {
@@ -177,10 +197,50 @@ impl Rules {
         Ok(())
     }
 
+    fn operands(&self) -> impl Iterator<Item = Operand> {
+        self.all().into_iter().flatten().flat_map(|c| [c.left, c.right])
+    }
+
+    /// The averages, highs and lows it uses, each once.
+    pub(crate) fn on_the_price(&self) -> Vec<Operand> {
+        let mut found = Vec::new();
+        for o in self.operands() {
+            let drawn = matches!(o, Operand::Sma { .. } | Operand::Ema { .. } | Operand::HighestHigh { .. } | Operand::LowestLow { .. });
+            if drawn && !found.contains(&o) {
+                found.push(o);
+            }
+        }
+        found
+    }
+
+    pub(crate) fn rsi_period(&self) -> Option<usize> {
+        self.operands().find_map(|o| if let Operand::Rsi { period } = o { Some(period) } else { None })
+    }
+
+    /// What it does, a sentence for each part.
+    pub fn sentences(&self) -> Vec<String> {
+        let list = |conditions: &[Condition], word: &str| conditions.iter().map(Condition::to_string).collect::<Vec<_>>().join(word);
+        let mut said = Vec::new();
+        for (side, opens, closes) in [("long", &self.open_long, &self.close_long), ("short", &self.open_short, &self.close_short)] {
+            if !opens.is_empty() {
+                said.push(format!("Go {side} when {}", list(opens, " and ")));
+                if !closes.is_empty() {
+                    said.push(format!("Close the {side} when {}", list(closes, " or ")));
+                }
+            }
+        }
+        if self.stop_pct > 0.0 {
+            said.push(format!("Stop out at a close {}% against the position", self.stop_pct));
+        }
+        if self.target_pct > 0.0 {
+            said.push(format!("Take profit at a close {}% in its favour", self.target_pct));
+        }
+        said
+    }
+
     /// The candles needed before every condition can be judged.
     pub fn warm_up(&self) -> usize {
-        let sides = self.all().into_iter().flatten().flat_map(|c| [c.left, c.right]);
-        sides.map(|side| side.parts().1).max().unwrap_or(1) + 1
+        self.operands().map(|side| side.parts().1).max().unwrap_or(1) + 1
     }
 
     pub fn table(&self) -> Table {
@@ -203,14 +263,14 @@ impl Rules {
 
     /// The position to hold, decided at each candle's close.
     pub fn stances(&self, series: &Series, can_short: bool) -> Vec<Stance> {
-        let of = |price: fn(&crate::market::Candle) -> f64| series.candles().iter().map(price).collect::<Vec<_>>();
+        let [opens, highs, lows, closes] = prices(series);
         let t = self.table();
         let mut signs = vec![0; series.len()];
         rules(
-            &of(|c| c.open),
-            &of(|c| c.high),
-            &of(|c| c.low),
-            &of(|c| c.close),
+            &opens,
+            &highs,
+            &lows,
+            &closes,
             &t.parts,
             &t.left_kinds,
             &t.left_periods,
@@ -336,6 +396,19 @@ mod tests {
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_chart_gets_each_line_once_and_only_from_where_it_is_ready() {
+        use crate::strategy::Plan;
+        let rules = rich();
+        let plan = Plan::from(&rules);
+        let lines = plan.lines(&wave(30));
+        let names: Vec<_> = lines.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["EMA(5)", "SMA(20)", "lowest low of the last 10 bars", "highest high of the last 10 bars"]);
+        assert_eq!((lines[1].values[18], lines[1].values[19].is_some()), (None, true));
+        assert_eq!((plan.rsi_period(), plan.name(), plan.sentences().len()), (14, "Rich", 6));
+        assert_eq!(plan.sentences()[0], "Go long when EMA(5) is above SMA(20) and RSI(14) is below 70");
     }
 
     #[test]

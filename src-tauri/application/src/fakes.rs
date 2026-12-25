@@ -6,6 +6,7 @@ use signaldesk_domain::{
     calendar::{Calendar, Event, Impact},
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::{Confidence, Review, Verdict},
+    rules::{Comparison, Condition, Operand, Rules},
     sentiment::{Mood, Sentiment},
     settings::Settings,
     signal::Signal,
@@ -13,6 +14,7 @@ use signaldesk_domain::{
 };
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -28,6 +30,7 @@ struct State {
     reviews: usize,
     verdict: Verdict,
     drawings: Vec<DrawingRequest>,
+    draft: Rules,
     fail_fetch: Option<String>,
     fail_webhook: bool,
     events: Vec<Event>,
@@ -54,6 +57,7 @@ impl Default for State {
             reviews: 0,
             verdict: Verdict::Agree,
             drawings: Vec::new(),
+            draft: Rules::default(),
             fail_fetch: None,
             fail_webhook: false,
             events: Vec::new(),
@@ -146,6 +150,9 @@ impl World {
     }
     pub fn will_draw(&self, drawings: Vec<DrawingRequest>) {
         self.0.lock().unwrap().drawings = drawings;
+    }
+    pub fn will_draft(&self, rules: Rules) {
+        self.0.lock().unwrap().draft = rules;
     }
     pub fn fail_fetch(&self, symbol: &str) {
         self.0.lock().unwrap().fail_fetch = Some(symbol.into());
@@ -248,7 +255,24 @@ impl MarketData for World {
     }
 }
 
+/// Buys above the average and leaves at a loss of 3%.
+pub fn buy_and_stop() -> Rules {
+    let above = Condition { left: Operand::Close, is: Comparison::Above, right: Operand::Sma { period: 10 } };
+    Rules { name: "Buy and stop".into(), stop_pct: 3.0, open_long: vec![above], ..Rules::default() }
+}
+
+impl Exporter for World {
+    fn mql5(&self, rules: &Rules) -> Result<PathBuf, PortError> {
+        Ok(PathBuf::from(format!("{}.mq5", rules.name)))
+    }
+}
+
 impl Claude for World {
+    fn draft(&self, _: &Credential, _: &str, wish: &str, _: Option<&Rules>) -> Result<Draft, PortError> {
+        let mut state = self.0.lock().unwrap();
+        state.questions.push(wish.into());
+        Ok(Draft { rules: state.draft.clone(), notes: "n".into() })
+    }
     fn sentiment(&self, _: &Credential, _: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
         let mut state = self.0.lock().unwrap();
         if state.fail_sentiment {
@@ -358,6 +382,7 @@ pub fn desk(world: World) -> (Desk, World) {
         sentiments: Box::new(world.clone()),
         calendar_feed: Box::new(world.clone()),
         calendar_store: Box::new(world.clone()),
+        exporter: Box::new(world.clone()),
     };
     (desk, world)
 }
