@@ -1,4 +1,4 @@
-# Signal Desk
+# SignalDesk
 
 Read `docs/domain-model.md` first and use its words.
 

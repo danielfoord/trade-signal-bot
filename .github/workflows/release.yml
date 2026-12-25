@@ -76,20 +76,20 @@ jobs:
             target: universal-apple-darwin
             rust: aarch64-apple-darwin x86_64-apple-darwin
             bundles: app,dmg
-            program: bundle/macos/Signal Desk.app/Contents/MacOS/signal-desk
+            program: bundle/macos/SignalDesk.app/Contents/MacOS/SignalDesk
           - name: windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
             rust: x86_64-pc-windows-msvc
             bundles: nsis
-            program: signal-desk.exe
+            program: SignalDesk.exe
           - name: linux
             # The oldest one, so that the app also runs on older distributions.
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             rust: x86_64-unknown-linux-gnu
             bundles: appimage,deb,rpm
-            program: signal-desk
+            program: SignalDesk
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -136,7 +136,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
       - if: runner.os == 'macOS'
-        run: scripts/check-macos-links.sh "$OUT/signal-desk"
+        run: scripts/check-macos-links.sh "$OUT/${{ matrix.program }}"
       - name: Start the app
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1440x900x24"' || '' }} node scripts/smoke.mjs "$OUT"/"${{ matrix.program }}" "screen-${{ matrix.name }}.png"
       - run: |
@@ -185,7 +185,7 @@ jobs:
       - run: |
           node scripts/updates.mjs list "$TAG" release < changes.md
           (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$TAG" release/* --repo "$RELEASES_REPO" --title "Signal Desk ${TAG#v}" --notes-file changes.md --latest
+          gh release create "$TAG" release/* --repo "$RELEASES_REPO" --title "SignalDesk ${TAG#v}" --notes-file changes.md --latest
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           RELEASES_REPO: danielfoord/signal-desk-releases

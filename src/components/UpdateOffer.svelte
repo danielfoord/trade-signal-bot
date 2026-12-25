@@ -57,7 +57,7 @@
         {#if found}
           <p><strong>Version {found.version} is available.</strong></p>
           <pre>{found.notes}</pre>
-          <p class="muted">Signal Desk closes and starts again.</p>
+          <p class="muted">SignalDesk closes and starts again.</p>
           <button class="primary" disabled={installing} onclick={install}>Install and Restart</button>
         {:else}
           <button onclick={() => look(true)}>Look now</button>

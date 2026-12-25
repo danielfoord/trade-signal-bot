@@ -55,8 +55,8 @@ for (const name of names) {
 const rule = "=".repeat(80);
 const line = (n) => `${n} - ${packages.get(n).licence}${packages.get(n).source ? ` - ${packages.get(n).source}` : ""}`;
 const parts = [
-  "Signal Desk. Copyright Daniel Foord. All rights reserved.",
-  `Signal Desk contains the following packages, under the licence given for each:\n\n${names.map(line).join("\n")}`,
+  "SignalDesk. Copyright Daniel Foord. All rights reserved.",
+  `SignalDesk contains the following packages, under the licence given for each:\n\n${names.map(line).join("\n")}`,
   ...(without.length
     ? [`These come without a licence file. The licence named above applies; the texts of the common ones are below.\n\n${without.join("\n")}`]
     : []),

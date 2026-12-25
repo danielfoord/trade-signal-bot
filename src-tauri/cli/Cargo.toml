@@ -1,7 +1,7 @@
 [package]
 name = "signaldesk-cli"
 version = "0.0.0"
-description = "Signal Desk from a terminal"
+description = "SignalDesk from a terminal"
 edition = "2024"
 rust-version = "1.100"
 publish = false

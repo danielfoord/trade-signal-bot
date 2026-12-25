@@ -1,4 +1,4 @@
-# Signal Desk
+# SignalDesk
 
 A desktop app that watches stocks, forex and commodities, and says when a simple rule would buy or sell. Claude reviews
 each new position, reads the news and draws on the chart when asked. **No orders are placed.** It is not financial

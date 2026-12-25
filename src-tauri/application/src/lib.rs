@@ -1,4 +1,4 @@
-//! The use cases of Signal Desk. They say what is done and in which order; the rules are the domain's, and anything
+//! The use cases of SignalDesk. They say what is done and in which order; the rules are the domain's, and anything
 //! outside the program is reached through the traits in [`ports`].
 
 mod analyse;

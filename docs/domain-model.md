@@ -1,6 +1,6 @@
 # Domain model
 
-Signal Desk watches instruments and says when to buy or sell. **It never places an order.** Code does the maths;
+SignalDesk watches instruments and says when to buy or sell. **It never places an order.** Code does the maths;
 Claude gives its judgement and can only hold a new position back.
 
 ## Words

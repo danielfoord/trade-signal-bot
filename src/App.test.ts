@@ -52,8 +52,8 @@ describe("the window", () => {
 
   it("carries the brand", async () => {
     await open();
-    expect(screen.getByRole("img", { name: "Signal Desk mark" })).toBeTruthy();
-    expect(screen.getByText("Signal Desk")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "SignalDesk mark" })).toBeTruthy();
+    expect(screen.getByText("SignalDesk")).toBeTruthy();
   });
 
   it("warns during a news blackout", async () => {
