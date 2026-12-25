@@ -22,7 +22,8 @@ export interface Api {
   lastSentiment(symbol: string): Promise<T.Sentiment | null>;
   nextRun(): Promise<string | null>;
   openLink(url: string): Promise<void>;
-  onRunFinished(then: () => void): Promise<() => void>;
+  /** After a scheduled run, with what went wrong in it. */
+  onRunFinished(then: (problems: T.Run["problems"]) => void): Promise<() => void>;
   aboutUpdates(): Promise<T.About>;
   setAutoUpdate(auto: boolean): Promise<void>;
   checkUpdate(asked: boolean): Promise<T.Update | null>;

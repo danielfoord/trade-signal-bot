@@ -12,7 +12,10 @@
   let timeframe = $state<T.Timeframe>(desk.timeframe);
   let last = $state(0);
   let result = $state.raw<T.Backtest | null>(null);
+  /** What the figures on the screen are for: the choices above may have changed since. */
+  let ran = $state("");
   const stats = $derived(result?.stats);
+  const strategy = $derived(desk.settings?.strategy);
   const rows = $derived(
     stats
       ? [
@@ -33,8 +36,10 @@
   const run = () =>
     desk.attempt("Backtesting", async () => {
       result = null;
+      ran = "";
+      const what = `${symbol} ${timeframeName(timeframe)}`;
       result = await desk.api.backtest(symbol, timeframe, last || null);
-      desk.problems = [];
+      ran = `${what} · ${result.stats.bars} bars · run at ${new Date().toLocaleTimeString("en-GB")}`;
     });
 
   onMount(() => void run());
@@ -57,9 +62,10 @@
         <option value={250}>Last 250 bars</option>
       </select>
     </label>
-    <button class="primary" onclick={run}>Run backtest</button>
+    <button class="primary" disabled={desk.busy !== ""} onclick={run}>Run backtest</button>
+    <span class="mono" aria-live="polite">{ran}</span>
     <span class="spacer"></span>
-    <span class="muted">Rule only, without Claude or news blackouts · costs included</span>
+    <span class="muted">Without Claude or news blackouts · costs included</span>
   </div>
   {#if result}
     <div class="curve">
@@ -91,6 +97,13 @@
   {/if}
 </div>
 <aside aria-label="Statistics">
+  {#if strategy}
+    <div class="ph"><h2>Strategy tested</h2></div>
+    <p class="muted verdict">
+      The built-in rule: long while the {strategy.fast}-bar average is above the {strategy.slow}-bar one, otherwise short, or flat for
+      stocks. No new long above RSI({strategy.rsi_period}) {strategy.rsi_max_long}, no new short below {strategy.rsi_min_short}. The numbers are in Settings.
+    </p>
+  {/if}
   <div class="ph"><h2>Performance</h2></div>
   {#if stats}
     <div class="stats">

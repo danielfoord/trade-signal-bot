@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Problems from "./components/Problems.svelte";
   import StatusBar from "./components/StatusBar.svelte";
   import TopBar from "./components/TopBar.svelte";
   import Watchlist from "./components/Watchlist.svelte";
@@ -36,13 +37,14 @@
 
   onMount(() => {
     void desk.start();
-    const stop = api.onRunFinished(() => void desk.attempt("Loading", () => desk.reload()));
+    const stop = api.onRunFinished((problems) => void desk.runFinished(problems));
     return () => void stop.then((s) => s());
   });
 </script>
 
 <div class="window">
   <TopBar {desk} bind:dark />
+  <Problems {desk} />
   <div class="body">
     <nav aria-label="Main">
       {#each nav as item (item.name)}

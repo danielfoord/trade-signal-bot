@@ -80,6 +80,61 @@ describe("the window", () => {
     expect(screen.queryByText("The trend")).toBeNull();
   });
 
+  it("says plainly what went wrong, and keeps the question", async () => {
+    const api = fakeApi();
+    const opened = vi.spyOn(api, "openLink");
+    const refuse = async () => Promise.reject("Claude 400 Bad Request: Your credit balance is too low to access the Anthropic API.");
+    api.ask = refuse;
+    api.sentiment = refuse;
+    await open(api);
+    await click("Ask Claude", "tab");
+    const box = screen.getByLabelText<HTMLInputElement>("Message Claude");
+    await fireEvent.input(box, { target: { value: "levels?" } });
+    await click("Send");
+    expect((await screen.findByRole("alert")).textContent).toContain("no API credits");
+    await waitFor(() => expect(box.value).toBe("levels?"));
+    await click("Add credits");
+    expect(opened).toHaveBeenCalledWith("https://platform.claude.com/buy_credits");
+    await click("Dismiss");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await click("News", "tab");
+    await click("Read the news");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("says what went wrong in a scheduled run, for a symbol and with a link", async () => {
+    const api = fakeApi();
+    let finished: Parameters<typeof api.onRunFinished>[0] = () => {};
+    api.onRunFinished = async (then) => {
+      finished = then;
+      return () => {};
+    };
+    await open(api);
+    finished([{ about: "AAPL", message: "Twelve Data: bad key" }]);
+    expect(await screen.findByText("AAPL: Twelve Data: bad key")).toBeTruthy();
+    api.lastSentiment = async () => Promise.reject("the reading can't be read");
+    await click(/EUR\/USD/);
+    expect(await screen.findByText("the reading can't be read")).toBeTruthy();
+    api.openLink = async () => Promise.reject("no browser");
+    api.lastSentiment = fakeApi().lastSentiment;
+    await click("News", "tab");
+    await click("Read the news");
+    await fireEvent.click(await screen.findByRole("button", { name: "Sample headline" }));
+    expect(await screen.findByText("The link didn't open: no browser")).toBeTruthy();
+  });
+
+  it("shows that a backtest ran, or why not", async () => {
+    const api = fakeApi();
+    await open(api);
+    await click("Backtest");
+    expect(await screen.findByText(/AAPL 1D · 110 bars · run at/)).toBeTruthy();
+    expect(screen.getByText(/long while the 20-bar average is above the 50-bar one/)).toBeTruthy();
+    api.backtest = async () => Promise.reject("no candles for AAPL at 1h yet");
+    await click("Run backtest");
+    expect((await screen.findByRole("alert")).textContent).toContain("no candles for AAPL at 1h");
+    expect(screen.queryByText(/run at/)).toBeNull();
+  });
+
   it("backtests and scores", async () => {
     await open();
     await click("Backtest");

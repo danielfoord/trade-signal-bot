@@ -31,10 +31,10 @@ fn symbol(text: &str) -> Result<Symbol, Failure> {
     Symbol::new(text).map_err(|e| e.to_string())
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct Problem {
-    about: String,
-    message: String,
+    pub about: String,
+    pub message: String,
 }
 
 #[derive(serde::Serialize)]
@@ -43,7 +43,7 @@ pub struct Run {
     problems: Vec<Problem>,
 }
 
-fn problems(list: Vec<(String, AppError)>) -> impl Iterator<Item = Problem> {
+pub(crate) fn problems(list: Vec<(String, AppError)>) -> impl Iterator<Item = Problem> {
     list.into_iter().map(|(about, e)| Problem { about, message: e.to_string() })
 }
 

@@ -266,6 +266,6 @@ mod tests {
         let (desk, _) = desk(World::default());
         let report = desk.analyse(false).unwrap();
         assert_eq!(report.problems.len(), 4);
-        assert!(report.problems[0].1.to_string().contains("fetch them first"));
+        assert!(report.problems[0].1.to_string().contains("no candles for AAPL at 1day"));
     }
 }
