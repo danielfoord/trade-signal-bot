@@ -60,4 +60,4 @@ export function sparkline(values: number[], width: number, height: number): stri
 }
 
 /** Whether a strategy needs candles of at most half an hour. */
-export const withinTheDay = (rules: Rules | null) => !!rules && (rules.day_trade || !!rules.pullback);
+export const withinTheDay = (rules: Rules | null) => !!rules && (rules.day_trade || !!rules.pullback || /\b(session_|new_session|new_day|opening_)/.test(rules.code ?? ""));

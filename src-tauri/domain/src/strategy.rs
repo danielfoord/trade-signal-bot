@@ -2,7 +2,9 @@
 //! new positions, or rules of the user's own.
 
 use crate::{
-    DomainError, indicators,
+    DomainError,
+    code::Run,
+    indicators,
     market::{AssetClass, Series, Timeframe},
     portable::ma_crossover::ma_crossover,
     rules::{Operand, Rules},
@@ -64,6 +66,8 @@ impl Strategy {
 pub enum Plan<'a> {
     BuiltIn(&'a Strategy),
     Own(&'a Rules),
+    /// One written in code, with what its code decided on the candles it is asked about.
+    Ran(&'a Rules, &'a Run),
 }
 
 impl<'a> From<&'a Strategy> for Plan<'a> {
@@ -85,11 +89,29 @@ pub struct Line {
     pub values: Vec<Option<f64>>,
 }
 
+impl<'a> Plan<'a> {
+    /// Its rules, if it is written in code: that has to be run before the plan can say anything.
+    pub fn code(&self) -> Option<&'a Rules> {
+        match self {
+            Self::Own(rules) if rules.code.is_some() => Some(rules),
+            _ => None,
+        }
+    }
+
+    /// The same plan, with what its code decided if it has any.
+    pub fn after(self, run: Option<&'a Run>) -> Self {
+        match (self.code(), run) {
+            (Some(rules), Some(run)) => Self::Ran(rules, run),
+            _ => self,
+        }
+    }
+}
+
 impl Plan<'_> {
     pub fn name(&self) -> &str {
         match self {
             Self::BuiltIn(_) => "Built-in trend rule",
-            Self::Own(rules) => &rules.name,
+            Self::Own(rules) | Self::Ran(rules, _) => &rules.name,
         }
     }
 
@@ -104,7 +126,7 @@ impl Plan<'_> {
                     format!("No new long above RSI({}) {}{no_short}", s.rsi_period, s.rsi_max_long),
                 ]
             }
-            Self::Own(rules) => {
+            Self::Own(rules) | Self::Ran(rules, _) => {
                 let mut said = rules.sentences();
                 if !can_short && rules.goes_short() {
                     said.push("Shorts are off for this instrument. Settings can turn them on".into());
@@ -118,6 +140,7 @@ impl Plan<'_> {
         match self {
             Self::BuiltIn(strategy) => strategy.warm_up(),
             Self::Own(rules) => rules.warm_up(),
+            Self::Ran(_, run) => run.warm_up,
         }
     }
 
@@ -125,13 +148,13 @@ impl Plan<'_> {
     pub fn fits(&self, timeframe: Timeframe, class: AssetClass) -> Result<(), DomainError> {
         match self {
             Self::BuiltIn(_) => Ok(()),
-            Self::Own(rules) => rules.fits(timeframe, class),
+            Self::Own(rules) | Self::Ran(rules, _) => rules.fits(timeframe, class),
         }
     }
 
     /// What to know about its figures on these candles.
     pub fn caveat(&self, series: &Series) -> Option<&'static str> {
-        let Self::Own(rules) = self else { return None };
+        let (Self::Own(rules) | Self::Ran(rules, _)) = self else { return None };
         (rules.weighs_by_volume() && series.candles().iter().all(|c| c.volume == 0.0))
             .then_some("There is no volume in this instrument's data, so every candle counts the same in its VWAP")
     }
@@ -140,6 +163,7 @@ impl Plan<'_> {
         match self {
             Self::BuiltIn(strategy) => strategy.stances(series, can_short),
             Self::Own(rules) => rules.stances(series, timeframe, can_short),
+            Self::Ran(_, run) => run.stances.clone(),
         }
     }
 
@@ -151,6 +175,7 @@ impl Plan<'_> {
             return vec![Line { name: "Day's VWAP".into(), values }];
         }
         let operands = match self {
+            Self::Ran(_, run) => return run.lines.clone(),
             Self::BuiltIn(s) => vec![Operand::Sma { period: s.fast }, Operand::Sma { period: s.slow }],
             Self::Own(rules) => rules.on_the_price(),
         };
@@ -162,6 +187,7 @@ impl Plan<'_> {
         match self {
             Self::BuiltIn(strategy) => strategy.rsi_period,
             Self::Own(rules) => rules.rsi_period().unwrap_or(14),
+            Self::Ran(_, run) => run.rsi_period.unwrap_or(14),
         }
     }
 

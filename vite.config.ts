@@ -5,6 +5,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [svelte(), svelteTesting()],
   server: { host: "127.0.0.1", port: 1430, strictPort: true },
+  // The code editor is one library, loaded from the disk when it is first shown.
+  build: { chunkSizeWarningLimit: 600 },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.ts"],

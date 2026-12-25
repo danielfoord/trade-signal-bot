@@ -16,6 +16,7 @@ toml = "1"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 keyring = "4"
 sha2 = "0.11"
+rhai = { version = "1.27", default-features = false, features = ["std", "no_module", "no_time", "no_custom_syntax"] }
 
 [lints]
 workspace = true

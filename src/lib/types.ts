@@ -46,6 +46,8 @@ export type Rules = Record<Part, Condition[]> & {
   session: "new_york" | "london";
   /** Decides in place of the conditions, the stop and the target. */
   pullback?: Pullback;
+  /** Decides in place of all the above, except the name and the session. */
+  code?: string;
 };
 
 /** The settings of a pullback to the day's VWAP. The target is in times the risk. */
@@ -53,6 +55,13 @@ export interface Pullback {
   sides: "both" | "long" | "short";
   bias: "off" | "block" | "require";
   target_r: number;
+}
+
+/** What is wrong with a strategy's code. The line counts from 1, or is 0 if the fault has no place. */
+export interface Fault {
+  line: number;
+  column: number;
+  message: string;
 }
 
 export interface Draft {
