@@ -3676,6 +3676,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "signaldesk-mql5"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "proc-macro2",
+ "signaldesk-domain",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

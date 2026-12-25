@@ -32,3 +32,21 @@ Factory's terms before passing its data on.
 [Domain model](docs/domain-model.md) · [Contributing and releasing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Charts are drawn with [TradingView Lightweight Charts](https://www.tradingview.com/).
+
+## MetaTrader 5
+
+The rule in `src-tauri/domain/src/portable` is translated to native MQL5. Edit the Rust, then:
+
+```sh
+cargo run --manifest-path src-tauri/Cargo.toml -p signaldesk-mql5 -- generate
+```
+
+To check MetaTrader agrees with the app:
+
+1. In MetaTrader, File > Open Data Folder. Copy `mql5/Include/SignalDesk.mqh` into `MQL5/Include` and
+   `mql5/Scripts/SignalDeskParity.mq5` into `MQL5/Scripts`.
+2. Compile the script in MetaEditor and drag it onto a chart.
+3. Run `cargo run --manifest-path src-tauri/Cargo.toml -p signaldesk-mql5 -- check <path to MQL5/Files/signaldesk-parity.csv>`.
+   Add `--long-only` if you set `Can_short` to false.
+
+There is no Expert Advisor yet, so nothing places orders.

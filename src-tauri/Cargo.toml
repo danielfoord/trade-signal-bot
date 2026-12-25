@@ -12,7 +12,7 @@ name = "signal_desk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [workspace]
-members = ["domain", "application", "infrastructure", "cli"]
+members = ["domain", "application", "infrastructure", "cli", "mql5"]
 
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }

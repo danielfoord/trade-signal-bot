@@ -1,0 +1,16 @@
+[package]
+name = "signaldesk-mql5"
+version = "0.0.0"
+license = "UNLICENSED"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+chrono.workspace = true
+proc-macro2 = { version = "1", features = ["span-locations"] }
+signaldesk-domain.workspace = true
+syn = { version = "3", features = ["full"] }
+
+[lints]
+workspace = true
