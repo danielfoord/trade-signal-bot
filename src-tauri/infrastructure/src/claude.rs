@@ -49,8 +49,11 @@ conditions of its open list hold at a candle's close, and closes when any condit
 target. Stop and target are percentages from the entry close; 0 is none. A side that opens needs a close condition, a stop or a \
 target. Leave the short lists empty unless shorting is asked for or clearly fits. Operands: number (uses value), open, high, low, \
 close, and sma, ema, rsi, highest_high, lowest_low (use period, in bars). highest_high and lowest_low leave the current bar out. \
-opening_high and opening_low are the range of the first minutes of the New York session, with period in minutes (30 for a \
-30-minute range), and work on 15-minute candles. day_trade true allows one trade a day, closed before that session ends. \
+opening_high and opening_low are the range of the first minutes of the session, with period in minutes (30 for a \
+30-minute range), and work on 15-minute candles. previous_high and previous_low are those of the whole day before, and work on \
+candles of at most an hour. bollinger_upper and bollinger_lower use period, in bars, and value, in standard deviations. \
+day_trade true allows one trade a day, closed before the session ends. session is new_york (09:30 to 16:00 there) unless the \
+description is about london (08:00 to 16:30 there), which suits forex and commodities but not US stocks. \
 Put 0 in the field a kind doesn't use. Give it a short name. In notes, say in a few plain sentences what you chose yourself and \
 what in the description these rules can't express. Never promise that it makes money.";
 
@@ -339,8 +342,24 @@ impl Claude for Anthropic {
     }
 
     fn draft(&self, credential: &Credential, model: &str, wish: &str, current: Option<&Rules>) -> Result<Draft, PortError> {
-        let kinds =
-            ["number", "open", "high", "low", "close", "sma", "ema", "rsi", "highest_high", "lowest_low", "opening_high", "opening_low"];
+        let kinds = [
+            "number",
+            "open",
+            "high",
+            "low",
+            "close",
+            "sma",
+            "ema",
+            "rsi",
+            "highest_high",
+            "lowest_low",
+            "opening_high",
+            "opening_low",
+            "previous_high",
+            "previous_low",
+            "bollinger_upper",
+            "bollinger_lower",
+        ];
         let operand =
             object(json!({"kind": {"type": "string", "enum": kinds}, "period": {"type": "integer"}, "value": {"type": "number"}}));
         let is = json!({"type": "string", "enum": ["above", "below", "crosses_above", "crosses_below"]});
@@ -350,6 +369,7 @@ impl Claude for Anthropic {
             "stop_pct": {"type": "number"},
             "target_pct": {"type": "number"},
             "day_trade": {"type": "boolean"},
+            "session": {"type": "string", "enum": ["new_york", "london"]},
             "open_long": list,
             "close_long": list,
             "open_short": list,

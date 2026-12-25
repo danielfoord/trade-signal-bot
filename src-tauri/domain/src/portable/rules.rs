@@ -1,8 +1,9 @@
-use super::indicators::{ema, highest, lowest, opening_range, rsi, sma};
+use super::indicators::{bollinger, ema, highest, lowest, opening_range, previous_day, rsi, sma};
 
 /// Fills in one side of a condition and says from which bar it is ready. Kinds: 0 a number, 1 open, 2 high, 3 low,
 /// 4 close, 5 simple average, 6 exponential average, 7 RSI, 8 highest high before, 9 lowest low before,
-/// 10 and 11 the high and low of the first `period` minutes of the session.
+/// 10 and 11 the high and low of the first `period` minutes of the session, 12 and 13 those of the day before, 14 and 15 the
+/// upper and lower Bollinger Bands, `number` standard deviations wide.
 pub fn operand(
     kind: i32,
     period: usize,
@@ -12,6 +13,7 @@ pub fn operand(
     lows: &[f64],
     closes: &[f64],
     session: &[i32],
+    days: &[i32],
     out: &mut [f64],
 ) -> usize {
     let mut ready: usize = 0;
@@ -34,6 +36,16 @@ pub fn operand(
         opening_range(highs, session, period, true, out);
     } else if kind == 11 {
         opening_range(lows, session, period, false, out);
+    } else if kind == 12 {
+        previous_day(highs, days, true, out);
+    } else if kind == 13 {
+        previous_day(lows, days, false, out);
+    } else if kind == 14 {
+        bollinger(closes, period, number, out);
+        ready = period - 1;
+    } else if kind == 15 {
+        bollinger(closes, period, -number, out);
+        ready = period - 1;
     } else {
         for i in 0..closes.len() {
             out[i] = number;
@@ -51,6 +63,11 @@ pub fn operand(
     ready
 }
 
+/// Whether there is nothing to compare with: an opening range or a day before that isn't there is zero.
+pub fn missing(kind: i32, value: f64) -> bool {
+    kind >= 10 && kind <= 13 && value == 0.0
+}
+
 /// The position to hold at each close: 1 long, 0 flat, -1 short.
 ///
 /// Condition `c` belongs to `parts[c]`: 0 opens a long, 1 closes it, 2 opens a short, 3 closes it. All of the opening
@@ -58,7 +75,7 @@ pub fn operand(
 /// The stop and the target are in percent from the close that opened the position, judged at closes; 0 is none. After
 /// either, the same side opens again only once its conditions have stopped holding.
 ///
-/// `session` and `over` are those of `trading_day`. A `day_trade` opens one position a session at most, and holds none
+/// `session`, `over` and `days` are those of `trading_day`. A `day_trade` opens one position a session at most, and holds none
 /// where it is `over`.
 pub fn rules(
     opens: &[f64],
@@ -77,6 +94,7 @@ pub fn rules(
     target_pct: f64,
     session: &[i32],
     over: &[bool],
+    days: &[i32],
     day_trade: bool,
     can_short: bool,
     out: &mut [i32],
@@ -100,19 +118,23 @@ pub fn rules(
     let mut left: Vec<f64> = vec![0.0; len];
     let mut right: Vec<f64> = vec![0.0; len];
     for c in 0..parts.len() {
-        let left_ready: usize = operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, &mut left);
+        let left_ready: usize =
+            operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, days, &mut left);
         let right_ready: usize =
-            operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, &mut right);
+            operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, days, &mut right);
         for i in 0..len {
             let mut holds: bool = false;
-            // An opening range that isn't there yet is zero.
-            let waits: bool = (left_kinds[c] >= 10 && left[i] == 0.0) || (right_kinds[c] >= 10 && right[i] == 0.0);
+            let waits: bool = missing(left_kinds[c], left[i]) || missing(right_kinds[c], right[i]);
             if i >= left_ready && i >= right_ready && !waits {
                 if comparisons[c] == 0 {
                     holds = left[i] > right[i];
                 } else if comparisons[c] == 1 {
                     holds = left[i] < right[i];
-                } else if i > left_ready && i > right_ready {
+                } else if i > left_ready
+                    && i > right_ready
+                    && !missing(left_kinds[c], left[i - 1])
+                    && !missing(right_kinds[c], right[i - 1])
+                {
                     if comparisons[c] == 2 {
                         holds = left[i] > right[i] && left[i - 1] <= right[i - 1];
                     } else {

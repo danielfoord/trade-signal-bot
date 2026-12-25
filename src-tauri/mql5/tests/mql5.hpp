@@ -8,6 +8,7 @@
 #define MathMax std::max
 #define MathMin std::min
 #define MathAbs std::fabs
+#define MathSqrt std::sqrt
 typedef long datetime;
 typedef std::string string;
 const double EMPTY_VALUE = 1.7976931348623157e308;

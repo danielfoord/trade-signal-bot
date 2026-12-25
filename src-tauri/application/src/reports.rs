@@ -129,7 +129,7 @@ impl Desk {
             }
             None => settings.plan(instrument),
         };
-        plan.fits(timeframe)?;
+        plan.fits(timeframe, instrument.class)?;
         let series = self.series(&settings, instrument, timeframe)?;
         let warm_up = plan.warm_up();
         if series.len() <= warm_up {

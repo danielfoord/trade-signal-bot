@@ -145,6 +145,55 @@ void sd_opening_range(const double &values[], const int &session[], int minutes,
    }
 }
 
+void sd_previous_day(const double &values[], const int &days[], bool upper, double &out[])
+{
+   double level = 0.0;
+   double reached = 0.0;
+   bool whole = false;
+   for(int i = 0, i_end = ArraySize(values); i < i_end; i++)
+   {
+      if(((i > 0) && (days[i] != days[(i - 1)])))
+      {
+         level = (whole ? reached : 0.0);
+         whole = true;
+         reached = values[i];
+      }
+      else
+      if((i == 0))
+      {
+         reached = values[i];
+      }
+      else
+      {
+         reached = (upper ? MathMax(reached, values[i]) : MathMin(reached, values[i]));
+      }
+      out[i] = level;
+   }
+}
+
+void sd_bollinger(const double &values[], int n, double width, double &out[])
+{
+   for(int i = 0, i_end = ArraySize(values); i < i_end; i++)
+   {
+      out[i] = 0.0;
+      if(((n > 0) && ((i + 1) >= n)))
+      {
+         double sum = 0.0;
+         for(int j = ((i + 1) - n), j_end = i; j <= j_end; j++)
+         {
+            sum += values[j];
+         }
+         double mean = (sum / ((double)(n)));
+         double squares = 0.0;
+         for(int k = ((i + 1) - n), k_end = i; k <= k_end; k++)
+         {
+            squares += ((values[k] - mean) * (values[k] - mean));
+         }
+         out[i] = (mean + (width * MathSqrt((squares / ((double)(n))))));
+      }
+   }
+}
+
 // session.rs
 int sd_date_of(int day)
 {
@@ -223,6 +272,51 @@ int sd_session_length(int day)
    return 390;
 }
 
+int sd_london_session_length(int day)
+{
+   int w = sd_weekday(day);
+   if(((w == 0) || (w == 6)))
+   {
+      return 0;
+   }
+   int year = (sd_date_of(day) / 10000);
+   int month = ((sd_date_of(day) / 100) % 100);
+   int date = (sd_date_of(day) % 100);
+   if(((month == 1) && ((date == 1) || ((w == 1) && (date <= 3)))))
+   {
+      return 0;
+   }
+   if(((month == 12) && (((date == 25) || (date == 26)) || (((date == 27) || (date == 28)) && (w <= 2)))))
+   {
+      return 0;
+   }
+   if(((day == (sd_easter(year) - 2)) || (day == (sd_easter(year) + 1))))
+   {
+      return 0;
+   }
+   if(((w == 1) && (((month == 5) && ((date <= 7) || (date >= 25))) || ((month == 8) && (date >= 25)))))
+   {
+      return 0;
+   }
+   if(((month == 12) && (((date == 24) || (date == 31)) || ((w == 5) && ((((date == 22) || (date == 23)) || (date == 29)) || (date == 30))))))
+   {
+      return 270;
+   }
+   return 510;
+}
+
+int sd_london(int utc)
+{
+   int year = (sd_date_of((utc / 1440)) / 10000);
+   int march = sd_day_of(year, 3, 31);
+   int october = sd_day_of(year, 10, 31);
+   if(((utc >= (((march - sd_weekday(march)) * 1440) + 60)) && (utc < (((october - sd_weekday(october)) * 1440) + 60))))
+   {
+      return (utc + 60);
+   }
+   return utc;
+}
+
 int sd_new_york(int utc)
 {
    int winter = (utc - 300);
@@ -238,12 +332,24 @@ int sd_new_york(int utc)
    return winter;
 }
 
-void sd_trading_day(const int &times[], int bar_minutes, int &session[], bool &over[])
+int sd_from_new_york(int time)
+{
+   if((sd_new_york((time + 300)) == time))
+   {
+      return (time + 300);
+   }
+   return (time + 240);
+}
+
+void sd_trading_day(const int &times[], int bar_minutes, bool in_london, int &session[], bool &over[], int &days[])
 {
    for(int i = 0, i_end = ArraySize(times); i < i_end; i++)
    {
-      int since = ((times[i] % 1440) - 570);
-      int length = sd_session_length((times[i] / 1440));
+      int here = sd_new_york(times[i]);
+      int there = sd_london(times[i]);
+      days[i] = ((here + 420) / 1440);
+      int since = (in_london ? ((there % 1440) - 480) : ((here % 1440) - 570));
+      int length = (in_london ? sd_london_session_length((there / 1440)) : sd_session_length((here / 1440)));
       bool inside = ((since >= 0) && (since < length));
       session[i] = (inside ? since : (-1));
       over[i] = ((!inside) || (since >= (length - (2 * bar_minutes))));
@@ -292,7 +398,7 @@ void sd_ma_crossover(const double &closes[], int fast, int slow, int rsi_period,
 }
 
 // rules.rs
-int sd_operand(int kind, int period, double number, const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &session[], double &out[])
+int sd_operand(int kind, int period, double number, const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &session[], const int &days[], double &out[])
 {
    int ready = 0;
    if((kind == 5))
@@ -335,6 +441,28 @@ int sd_operand(int kind, int period, double number, const double &opens[], const
       sd_opening_range(lows, session, period, false, out);
    }
    else
+   if((kind == 12))
+   {
+      sd_previous_day(highs, days, true, out);
+   }
+   else
+   if((kind == 13))
+   {
+      sd_previous_day(lows, days, false, out);
+   }
+   else
+   if((kind == 14))
+   {
+      sd_bollinger(closes, period, number, out);
+      ready = (period - 1);
+   }
+   else
+   if((kind == 15))
+   {
+      sd_bollinger(closes, period, (-number), out);
+      ready = (period - 1);
+   }
+   else
    {
       for(int i = 0, i_end = ArraySize(closes); i < i_end; i++)
       {
@@ -363,7 +491,12 @@ int sd_operand(int kind, int period, double number, const double &opens[], const
    return ready;
 }
 
-void sd_rules(const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &parts[], const int &left_kinds[], const int &left_periods[], const double &left_numbers[], const int &comparisons[], const int &right_kinds[], const int &right_periods[], const double &right_numbers[], double stop_pct, double target_pct, const int &session[], const bool &over[], bool day_trade, bool can_short, int &out[])
+bool sd_missing(int kind, double value)
+{
+   return (((kind >= 10) && (kind <= 13)) && (value == 0.0));
+}
+
+void sd_rules(const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &parts[], const int &left_kinds[], const int &left_periods[], const double &left_numbers[], const int &comparisons[], const int &right_kinds[], const int &right_periods[], const double &right_numbers[], double stop_pct, double target_pct, const int &session[], const bool &over[], const int &days[], bool day_trade, bool can_short, int &out[])
 {
    int len = ArraySize(closes);
    bool open_long[];
@@ -401,12 +534,12 @@ void sd_rules(const double &opens[], const double &highs[], const double &lows[]
    ArrayInitialize(right, 0.0);
    for(int c = 0, c_end = ArraySize(parts); c < c_end; c++)
    {
-      int left_ready = sd_operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, left);
-      int right_ready = sd_operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, right);
+      int left_ready = sd_operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, days, left);
+      int right_ready = sd_operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, days, right);
       for(int i = 0, i_end = len; i < i_end; i++)
       {
          bool holds = false;
-         bool waits = (((left_kinds[c] >= 10) && (left[i] == 0.0)) || ((right_kinds[c] >= 10) && (right[i] == 0.0)));
+         bool waits = (sd_missing(left_kinds[c], left[i]) || sd_missing(right_kinds[c], right[i]));
          if((((i >= left_ready) && (i >= right_ready)) && (!waits)))
          {
             if((comparisons[c] == 0))
@@ -419,7 +552,7 @@ void sd_rules(const double &opens[], const double &highs[], const double &lows[]
                holds = (left[i] < right[i]);
             }
             else
-            if(((i > left_ready) && (i > right_ready)))
+            if(((((i > left_ready) && (i > right_ready)) && (!sd_missing(left_kinds[c], left[(i - 1)]))) && (!sd_missing(right_kinds[c], right[(i - 1)]))))
             {
                if((comparisons[c] == 2))
                {

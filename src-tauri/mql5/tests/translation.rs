@@ -100,7 +100,13 @@ fn the_translation_gives_the_same_answers_as_the_rust() {
 fn candles() -> signaldesk_domain::market::Series {
     use signaldesk_domain::market::{Candle, Series};
     let start = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
-    let price = |i: i32| 200.0 + 40.0 * (f64::from(i) / 1800.0).sin() + 1.2 * (f64::from(i) / 9.0).sin() + 0.1 * (f64::from(i) * 1.7).sin();
+    let price = |i: i32| {
+        200.0
+            + 40.0 * (f64::from(i) / 1800.0).sin()
+            + 5.0 * (f64::from(i) / 60.0).sin()
+            + 1.2 * (f64::from(i) / 9.0).sin()
+            + 0.1 * (f64::from(i) * 1.7).sin()
+    };
     let bar = |i: i32| {
         let (open, close) = (price(i), price(i + 1));
         Candle::new(start + chrono::TimeDelta::minutes(15 * i64::from(i)), open, open.max(close) + 0.2, open.min(close) - 0.2, close)

@@ -110,3 +110,43 @@ pub fn opening_range(values: &[f64], session: &[i32], minutes: usize, upper: boo
         }
     }
 }
+
+/// The highest (`upper`) or lowest price of the day before, by the numbers in `days`. Zero until a whole day has been seen:
+/// the first one may have started before the first bar.
+pub fn previous_day(values: &[f64], days: &[i32], upper: bool, out: &mut [f64]) {
+    let mut level: f64 = 0.0;
+    let mut reached: f64 = 0.0;
+    let mut whole: bool = false;
+    for i in 0..values.len() {
+        if i > 0 && days[i] != days[i - 1] {
+            level = if whole { reached } else { 0.0 };
+            whole = true;
+            reached = values[i];
+        } else if i == 0 {
+            reached = values[i];
+        } else {
+            reached = if upper { reached.max(values[i]) } else { reached.min(values[i]) };
+        }
+        out[i] = level;
+    }
+}
+
+/// A Bollinger Band: the simple average and `width` standard deviations of the same bars, less than zero for the lower
+/// band. Ready from bar `n - 1`.
+pub fn bollinger(values: &[f64], n: usize, width: f64, out: &mut [f64]) {
+    for i in 0..values.len() {
+        out[i] = 0.0;
+        if n > 0 && i + 1 >= n {
+            let mut sum: f64 = 0.0;
+            for j in (i + 1 - n)..=i {
+                sum += values[j];
+            }
+            let mean: f64 = sum / n as f64;
+            let mut squares: f64 = 0.0;
+            for k in (i + 1 - n)..=i {
+                squares += (values[k] - mean) * (values[k] - mean);
+            }
+            out[i] = mean + width * (squares / n as f64).sqrt();
+        }
+    }
+}

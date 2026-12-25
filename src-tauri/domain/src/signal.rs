@@ -48,7 +48,7 @@ pub struct Proposal {
 impl Proposal {
     /// What the rule says about the latest candle. The series must hold closed candles only.
     pub fn from_rule(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe) -> Result<Self, DomainError> {
-        plan.fits(timeframe)?;
+        plan.fits(timeframe, instrument.class)?;
         let needed = plan.warm_up() + 1;
         let (Some(last), true) = (series.last(), series.len() >= needed) else {
             return Err(DomainError::NotEnoughCandles { needed, have: series.len() });

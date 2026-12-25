@@ -2,9 +2,9 @@
 
 use crate::{
     DomainError,
-    market::{Candle, Series, Timeframe},
-    portable::rules::{operand, rules},
-    session,
+    market::{AssetClass, Candle, Series, Timeframe},
+    portable::rules::{missing, operand, rules},
+    session::{self, Session},
     strategy::Stance,
 };
 use serde::{Deserialize, Serialize};
@@ -42,12 +42,24 @@ pub enum Operand {
     LowestLow {
         period: usize,
     },
-    /// Of the first so many minutes of the New York session, once they are over.
+    /// Of the first so many minutes of the session, once they are over.
     OpeningHigh {
         period: usize,
     },
     OpeningLow {
         period: usize,
+    },
+    /// Of the whole day before, which ended at 17:00 in New York.
+    PreviousHigh,
+    PreviousLow,
+    /// The simple average and so many standard deviations.
+    BollingerUpper {
+        period: usize,
+        value: f64,
+    },
+    BollingerLower {
+        period: usize,
+        value: f64,
     },
 }
 
@@ -67,6 +79,10 @@ impl Operand {
             Self::LowestLow { period } => (9, period, 0.0),
             Self::OpeningHigh { period } => (10, period, 0.0),
             Self::OpeningLow { period } => (11, period, 0.0),
+            Self::PreviousHigh => (12, 1, 0.0),
+            Self::PreviousLow => (13, 1, 0.0),
+            Self::BollingerUpper { period, value } => (14, period, value),
+            Self::BollingerLower { period, value } => (15, period, value),
         }
     }
 
@@ -79,13 +95,13 @@ impl Operand {
     }
 
     /// None where it isn't ready yet.
-    pub fn values(self, series: &Series) -> Vec<Option<f64>> {
+    pub fn values(self, series: &Series, session: Session) -> Vec<Option<f64>> {
         let (kind, period, number) = self.parts();
         let [opens, highs, lows, closes] = prices(series);
         let mut out = vec![0.0; series.len()];
-        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &session::of(series, Timeframe::M15).0, &mut out);
-        // An opening range that isn't there is zero.
-        out.into_iter().enumerate().map(|(i, v)| (i >= ready && (kind < 10 || v > 0.0)).then_some(v)).collect()
+        let clock = session::of(series, Timeframe::M15, session);
+        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &clock.session, &clock.days, &mut out);
+        out.into_iter().enumerate().map(|(i, v)| (i >= ready && !missing(kind, v)).then_some(v)).collect()
     }
 }
 
@@ -110,6 +126,10 @@ impl fmt::Display for Operand {
             Self::LowestLow { period } => write!(f, "lowest low of the last {period} bars"),
             Self::OpeningHigh { period } => write!(f, "high of the first {period} minutes"),
             Self::OpeningLow { period } => write!(f, "low of the first {period} minutes"),
+            Self::PreviousHigh => f.write_str("high of the day before"),
+            Self::PreviousLow => f.write_str("low of the day before"),
+            Self::BollingerUpper { period, value } => write!(f, "upper Bollinger Band({period}, {value})"),
+            Self::BollingerLower { period, value } => write!(f, "lower Bollinger Band({period}, {value})"),
         }
     }
 }
@@ -151,9 +171,12 @@ pub struct Rules {
     pub stop_pct: f64,
     #[serde(default)]
     pub target_pct: f64,
-    /// One position a day at most, opened and closed within the New York session.
+    /// One position a day at most, opened and closed within the session.
     #[serde(default)]
     pub day_trade: bool,
+    /// The one its opening range and its trades of the day go by.
+    #[serde(default)]
+    pub session: Session,
     /// All of these have to hold to open.
     #[serde(default)]
     pub open_long: Vec<Condition>,
@@ -213,6 +236,9 @@ impl Rules {
                 if !(1..=LONGEST_PERIOD).contains(&period) {
                     return fail("periods run from 1 to 1000 bars");
                 }
+                if matches!(side, Operand::BollingerUpper { .. } | Operand::BollingerLower { .. }) && !(0.1..=10.0).contains(&number) {
+                    return fail("a Bollinger Band is 0.1 to 10 standard deviations wide");
+                }
                 if !number.is_finite() {
                     return fail("a number in a condition can't be used");
                 }
@@ -237,6 +263,10 @@ impl Rules {
                     | Operand::LowestLow { .. }
                     | Operand::OpeningHigh { .. }
                     | Operand::OpeningLow { .. }
+                    | Operand::PreviousHigh
+                    | Operand::PreviousLow
+                    | Operand::BollingerUpper { .. }
+                    | Operand::BollingerLower { .. }
             );
             if drawn && !found.contains(&o) {
                 found.push(o);
@@ -265,7 +295,9 @@ impl Rules {
             said.push(format!("Stop out at a close {}% against the position", self.stop_pct));
         }
         if self.day_trade {
-            said.push("One trade a day at most, closed before the New York session ends".into());
+            said.push(format!("One trade a day at most, closed before the {} session ends", self.session.name()));
+        } else if self.operands().any(|o| o.opening().is_some()) {
+            said.push(format!("The first minutes are those of the {} session", self.session.name()));
         }
         if self.target_pct > 0.0 {
             said.push(format!("Take profit at a close {}% in its favour", self.target_pct));
@@ -278,11 +310,18 @@ impl Rules {
         self.operands().filter(|o| o.opening().is_none()).map(|side| side.parts().1).max().unwrap_or(1) + 1
     }
 
-    /// Whether candles of this length can show what it looks at.
-    pub fn fits(&self, timeframe: Timeframe) -> Result<(), DomainError> {
+    /// Whether candles of this length, of such an instrument, can show what it looks at.
+    pub fn fits(&self, timeframe: Timeframe, class: AssetClass) -> Result<(), DomainError> {
+        let of_a_session = self.day_trade || self.operands().any(|o| o.opening().is_some());
+        if of_a_session && self.session == Session::London && class == AssetClass::Stock {
+            return Err(DomainError::InvalidStrategy(
+                "it follows the London session, before US stocks open: use it for forex or commodities",
+            ));
+        }
         let bar = timeframe.duration().num_minutes() as usize;
         let range = self.operands().filter_map(Operand::opening).all(|minutes| minutes % bar == 0);
-        if range && (!self.day_trade || bar <= 60) {
+        let by_the_day = self.day_trade || self.operands().any(|o| matches!(o, Operand::PreviousHigh | Operand::PreviousLow));
+        if range && (!by_the_day || bar <= 60) {
             return Ok(());
         }
         Err(DomainError::InvalidStrategy("it follows the trading day, so it needs shorter candles: use 15m"))
@@ -309,7 +348,7 @@ impl Rules {
     /// The position to hold, decided at each candle's close.
     pub fn stances(&self, series: &Series, timeframe: Timeframe, can_short: bool) -> Vec<Stance> {
         let [opens, highs, lows, closes] = prices(series);
-        let (session, over) = session::of(series, timeframe);
+        let clock = session::of(series, timeframe, self.session);
         let t = self.table();
         let mut signs = vec![0; series.len()];
         rules(
@@ -327,8 +366,9 @@ impl Rules {
             &t.right_numbers,
             self.stop_pct,
             self.target_pct,
-            &session,
-            &over,
+            &clock.session,
+            &clock.over,
+            &clock.days,
             self.day_trade,
             can_short,
             &mut signs,
@@ -374,6 +414,49 @@ pub fn presets() -> Vec<Rules> {
             stop_pct: 5.0,
             open_long: [when(Rsi { period: 14 }, Below, number(35.0)), when(Close, Above, Sma { period: 200 })].concat(),
             close_long: when(Rsi { period: 14 }, Above, number(60.0)),
+            ..Rules::default()
+        },
+        Rules {
+            name: "Golden cross".into(),
+            open_long: when(Sma { period: 50 }, CrossesAbove, Sma { period: 200 }),
+            close_long: when(Sma { period: 50 }, CrossesBelow, Sma { period: 200 }),
+            ..Rules::default()
+        },
+        Rules {
+            name: "RSI(2) pullback".into(),
+            open_long: [when(Rsi { period: 2 }, Below, number(10.0)), when(Close, Above, Sma { period: 200 })].concat(),
+            close_long: when(Close, Above, Sma { period: 5 }),
+            open_short: [when(Rsi { period: 2 }, Above, number(90.0)), when(Close, Below, Sma { period: 200 })].concat(),
+            close_short: when(Close, Below, Sma { period: 5 }),
+            ..Rules::default()
+        },
+        // Back inside the day before is a breakout that failed.
+        Rules {
+            name: "Previous day breakout".into(),
+            day_trade: true,
+            open_long: when(Close, Above, PreviousHigh),
+            close_long: when(Close, Below, PreviousHigh),
+            open_short: when(Close, Below, PreviousLow),
+            close_short: when(Close, Above, PreviousLow),
+            ..Rules::default()
+        },
+        Rules {
+            name: "Bollinger Band reversal".into(),
+            stop_pct: 3.0,
+            open_long: when(Close, CrossesAbove, BollingerLower { period: 20, value: 2.0 }),
+            close_long: when(Close, Above, Sma { period: 20 }),
+            open_short: when(Close, CrossesBelow, BollingerUpper { period: 20, value: 2.0 }),
+            close_short: when(Close, Below, Sma { period: 20 }),
+            ..Rules::default()
+        },
+        Rules {
+            name: "London open breakout".into(),
+            day_trade: true,
+            session: Session::London,
+            open_long: when(Close, Above, OpeningHigh { period: 30 }),
+            close_long: when(Close, Below, OpeningLow { period: 30 }),
+            open_short: when(Close, Below, OpeningLow { period: 30 }),
+            close_short: when(Close, Above, OpeningHigh { period: 30 }),
             ..Rules::default()
         },
     ]
@@ -449,6 +532,7 @@ mod tests {
             stop_pct: 4.0,
             target_pct: 9.0,
             day_trade: false,
+            session: Session::NewYork,
             open_long: [when(Ema { period: 5 }, Above, Sma { period: 20 }), when(Rsi { period: 14 }, Below, number(70.0))].concat(),
             close_long: when(Close, CrossesBelow, LowestLow { period: 10 }),
             open_short: when(Ema { period: 5 }, CrossesBelow, Sma { period: 20 }),
@@ -500,7 +584,7 @@ mod tests {
         // Stocks are never short, and nothing opens too late to be closed.
         assert_eq!(turns(&orb.stances(&sessions(&[(0, 5, 98.0), (1, 24, 102.0)]), Timeframe::M15, false)), []);
         // A close beyond the opening bars' own range widens it.
-        let wide = OpeningHigh { period: 30 }.values(&sessions(&[(0, 1, 104.0)]));
+        let wide = OpeningHigh { period: 30 }.values(&sessions(&[(0, 1, 104.0)]), Session::NewYork);
         assert_eq!((wide[1], wide[2], wide[25], wide[26], wide[28]), (None, Some(104.0), Some(104.0), None, Some(101.0)));
         // Without its first bar a day has no range.
         let late = Series::new(sessions(&[(0, 5, 102.0)]).candles()[1..26].to_vec());
@@ -508,17 +592,53 @@ mod tests {
     }
 
     #[test]
+    fn a_range_that_was_not_there_a_bar_ago_is_not_crossed() {
+        // Below the range all day, so it never crosses it.
+        let days = sessions(&(1..26).map(|bar| (0, bar, 98.0)).collect::<Vec<_>>());
+        let rules = Rules { open_short: when(Close, CrossesBelow, OpeningHigh { period: 30 }), ..presets()[0].clone() };
+        assert_eq!(turns(&rules.stances(&Series::new(days.candles()[..26].to_vec()), Timeframe::M15, true)), []);
+    }
+
+    #[test]
+    fn the_day_before_is_known_once_it_was_whole() {
+        let bars = |high: f64, day: u32| {
+            let from = chrono::NaiveDate::from_ymd_opt(2026, 7, day).unwrap().and_hms_opt(14, 0, 0).unwrap();
+            (0..3).map(move |i| Candle::new(from + chrono::TimeDelta::hours(i), 100.0, high + i as f64, 99.0 - i as f64, 100.0).unwrap())
+        };
+        let series = Series::new(bars(110.0, 1).chain(bars(105.0, 2)).chain(bars(120.0, 6)).collect());
+        // The first day may have begun before the data does, and the weekend between the others isn't a day.
+        let (high, low) = (Some(107.0), Some(97.0));
+        assert_eq!(PreviousHigh.values(&series, Session::NewYork), [None, None, None, None, None, None, high, high, high]);
+        assert_eq!(PreviousLow.values(&series, Session::NewYork)[5..], [None, low, low, low]);
+    }
+
+    #[test]
+    fn bollinger_bands_are_standard_deviations_from_the_average() {
+        // The average is 5 and the deviation 2, the textbook's example.
+        let s = series(&[2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
+        let last = |o: Operand| o.values(&s, Session::NewYork)[6..].to_vec();
+        assert_eq!(last(BollingerUpper { period: 8, value: 2.0 }), [None, Some(9.0)]);
+        assert_eq!(last(BollingerLower { period: 8, value: 1.0 }), [None, Some(3.0)]);
+    }
+
+    #[test]
     fn a_strategy_for_the_day_needs_short_candles() {
         let orb = &presets()[0];
-        assert!(orb.fits(Timeframe::M15).is_ok());
-        assert!([Timeframe::H1, Timeframe::D1].iter().all(|t| orb.fits(*t).is_err()));
-        assert!(simple().fits(Timeframe::W1).is_ok());
+        let (stock, forex) = (AssetClass::Stock, AssetClass::Forex);
+        assert!(orb.fits(Timeframe::M15, stock).is_ok());
+        assert!([Timeframe::H1, Timeframe::D1].iter().all(|t| orb.fits(*t, stock).is_err()));
+        assert!(simple().fits(Timeframe::W1, stock).is_ok());
+        let before = Rules { open_long: when(Close, Above, PreviousHigh), ..simple() };
+        assert!(before.fits(Timeframe::H1, stock).is_ok() && before.fits(Timeframe::H4, stock).is_err());
+        // US stocks don't trade when London opens.
+        let london = presets().pop().unwrap();
+        assert!(london.fits(Timeframe::M15, forex).is_ok() && london.fits(Timeframe::M15, stock).is_err());
         assert_eq!(orb.warm_up(), 2);
     }
 
     #[test]
     fn the_ready_made_ones_make_sense() {
-        assert_eq!(presets().len(), 4);
+        assert_eq!(presets().len(), 9);
         assert!(presets().iter().all(|p| p.validate().is_ok()));
     }
 
@@ -539,6 +659,7 @@ mod tests {
             Rules { open_long: when(Close, Above, Close), ..simple() },
             Rules { open_long: when(Close, Above, number(f64::INFINITY)), ..simple() },
             Rules { open_long: vec![simple().open_long[0]; 9], ..simple() },
+            Rules { open_long: when(Close, Above, BollingerUpper { period: 20, value: 0.0 }), ..simple() },
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }

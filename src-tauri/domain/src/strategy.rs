@@ -3,9 +3,10 @@
 
 use crate::{
     DomainError, indicators,
-    market::{Series, Timeframe},
+    market::{AssetClass, Series, Timeframe},
     portable::ma_crossover::ma_crossover,
     rules::{Operand, Rules},
+    session::Session,
 };
 use serde::{Deserialize, Serialize};
 
@@ -110,11 +111,11 @@ impl Plan<'_> {
         }
     }
 
-    /// Whether candles of this length can show what it looks at.
-    pub fn fits(&self, timeframe: Timeframe) -> Result<(), DomainError> {
+    /// Whether candles of this length, of such an instrument, can show what it looks at.
+    pub fn fits(&self, timeframe: Timeframe, class: AssetClass) -> Result<(), DomainError> {
         match self {
             Self::BuiltIn(_) => Ok(()),
-            Self::Own(rules) => rules.fits(timeframe),
+            Self::Own(rules) => rules.fits(timeframe, class),
         }
     }
 
@@ -131,7 +132,8 @@ impl Plan<'_> {
             Self::BuiltIn(s) => vec![Operand::Sma { period: s.fast }, Operand::Sma { period: s.slow }],
             Self::Own(rules) => rules.on_the_price(),
         };
-        operands.into_iter().map(|o| Line { name: o.to_string(), values: o.values(series) }).collect()
+        let session = if let Self::Own(rules) = self { rules.session } else { Session::default() };
+        operands.into_iter().map(|o| Line { name: o.to_string(), values: o.values(series, session) }).collect()
     }
 
     pub fn rsi_period(&self) -> usize {

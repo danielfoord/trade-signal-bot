@@ -14,6 +14,7 @@ const breakout: T.Rules = {
   stop_pct: 0,
   target_pct: 0,
   day_trade: true,
+  session: "new_york",
   open_long: [{ left: { kind: "close" }, is: "above", right: { kind: "opening_high", period: 30 } }],
   close_long: [{ left: { kind: "close" }, is: "below", right: { kind: "opening_low", period: 30 } }],
   open_short: [{ left: { kind: "close" }, is: "below", right: { kind: "opening_low", period: 30 } }],

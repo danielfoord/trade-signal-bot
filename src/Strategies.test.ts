@@ -51,6 +51,26 @@ it("tests, saves, uses and exports a ready-made strategy", async () => {
   expect((await api.settings()).instruments[2]!.strategy).toBeNull();
 });
 
+it("tests a strategy for London on something that trades there", async () => {
+  const api = fakeApi();
+  const [orb] = await api.presets();
+  api.presets = async () => [{ ...orb!, name: ORB }, { ...orb!, name: "London open breakout", session: "london" }];
+  const backtest = vi.spyOn(api, "backtest");
+  render(App, { api });
+  await screen.findByRole("button", { name: /AAPL/ });
+  await fireEvent.click(button("Strategies"));
+  await screen.findByRole("button", { name: "London open breakout" });
+  await click("London open breakout");
+  await click("Backtest", "Test and use");
+  await screen.findByText(/EUR\/USD 15m/);
+  expect(backtest.mock.lastCall?.[3]).toMatchObject({ session: "london" });
+  await fireEvent.change(screen.getByLabelText("Buy when, 1, right"), { target: { value: "bollinger_lower" } });
+  await fireEvent.input(screen.getByLabelText("Buy when, 1, right: standard deviations"), { target: { value: "2.5" } });
+  await click("Save strategy");
+  await screen.findByText("Saved.");
+  expect((await api.settings()).strategies[0]!.open_long[0]!.right).toEqual({ kind: "bollinger_lower", period: 20, value: 2.5 });
+});
+
 it("has Claude write a strategy and then change it", async () => {
   const api = await open();
   const drafted = vi.spyOn(api, "draftStrategy");

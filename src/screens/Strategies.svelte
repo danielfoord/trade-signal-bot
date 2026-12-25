@@ -56,7 +56,16 @@
     if (rules.day_trade) timeframe = "15min";
   }
 
-  const blank = (): T.Rules => ({ name: "", stop_pct: 0, target_pct: 0, day_trade: false, open_long: [], close_long: [], open_short: [], close_short: [] });
+  /** Opens one from the list, to be tested on something it is made for. */
+  function pick(rules: T.Rules, name: string) {
+    timeframe = desk.timeframe;
+    const instruments = desk.settings?.instruments ?? [];
+    if (rules.session === "london" && instruments.find((i) => i.symbol === symbol)?.class === "stock")
+      symbol = instruments.find((i) => i.class !== "stock")?.symbol ?? symbol;
+    edit(rules, name);
+  }
+
+  const blank = (): T.Rules => ({ name: "", stop_pct: 0, target_pct: 0, day_trade: false, session: "new_york", open_long: [], close_long: [], open_short: [], close_short: [] });
   const rulesNow = () => $state.snapshot(desk.editing!.rules) as T.Rules;
 
   const draft = () =>
@@ -95,9 +104,9 @@
 </script>
 
 <aside class="list" aria-label="Your strategies">
-  <div class="ph"><h2>Your strategies</h2><button class="add" aria-label="New strategy" disabled={busy} onclick={() => edit(blank(), "")}>+</button></div>
+  <div class="ph"><h2>Your strategies</h2><button class="add" aria-label="New strategy" disabled={busy} onclick={() => pick(blank(), "")}>+</button></div>
   {#each saved as s (s.name)}
-    <button class="row quiet" disabled={busy} aria-pressed={editing?.saved === s.name} onclick={() => edit(s, s.name)}>
+    <button class="row quiet" disabled={busy} aria-pressed={editing?.saved === s.name} onclick={() => pick(s, s.name)}>
       <span class="name">{s.name}</span><span class="muted">{followers(s.name).join(", ") || "Not in use"}</span>
     </button>
   {:else}
@@ -105,7 +114,7 @@
   {/each}
   <div class="ph start"><h2>Start from</h2></div>
   {#each presets as p (p.name)}
-    <button class="row quiet" disabled={busy} onclick={() => edit(p, "")}><span class="name">{p.name}</span></button>
+    <button class="row quiet" disabled={busy} onclick={() => pick(p, "")}><span class="name">{p.name}</span></button>
   {/each}
 </aside>
 
@@ -124,7 +133,10 @@
         <label class="cap wide">Name<input required maxlength="60" bind:value={editing.rules.name} /></label>
         <label class="cap">Stop loss %<input class="mono" type="number" step="any" min="0" max="99" required bind:value={editing.rules.stop_pct} /></label>
         <label class="cap">Take profit %<input class="mono" type="number" step="any" min="0" max="1000" required bind:value={editing.rules.target_pct} /></label>
-        <label class="check"><input type="checkbox" bind:checked={editing.rules.day_trade} /> One trade a day, closed before New York does</label>
+        <label class="check"><input type="checkbox" bind:checked={editing.rules.day_trade} /> One trade a day, closed before the session ends</label>
+        <label class="cap">Session
+          <select bind:value={editing.rules.session}><option value="new_york">New York</option><option value="london">London</option></select>
+        </label>
       </div>
       {#each parts as [part, title, how] (part)}
         <section aria-label={title}>
@@ -163,7 +175,7 @@
       </div>
       <p class="mono" aria-live="polite">{tested}</p>
       {#each figures as [name, value] (name)}<div class="kv"><span class="muted">{name}</span><span class="mono">{value}</span></div>{/each}
-      {#if stats && stats.trades < 30}<p class="muted">{stats.trades} trades is a small sample.</p>{/if}
+      {#if stats?.trades === 0}<p class="muted">Its conditions to open never held on these candles.</p>{:else if stats && stats.trades < 30}<p class="muted">{stats.trades} trades is a small sample.</p>{/if}
     </div>
     <div class="ph"><h2>Use it for</h2></div>
     <div class="box">
@@ -197,6 +209,7 @@
   .notes { margin: 0; padding-left: 10px; border-left: 2px solid var(--claude); white-space: pre-wrap; }
   .fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
   .fields .cap input { display: block; margin-top: 4px; width: 100px; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink); }
+  .fields .cap select { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink); }
   .fields .wide input { width: 260px; }
   .check { display: flex; align-items: center; gap: 8px; min-height: 28px; }
   .check .muted { margin-left: auto; text-align: right; }
