@@ -1,6 +1,6 @@
 // Numbers and times as the screens show them.
 
-import type { Signal, Timeframe } from "./types";
+import type { Rules, Signal, Timeframe } from "./types";
 
 /** A time from the program, which is UTC without saying so. */
 export const utc = (time: string): Date => new Date(`${time}Z`);
@@ -58,3 +58,6 @@ export function sparkline(values: number[], width: number, height: number): stri
     .map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * width).toFixed(1)} ${(height - ((v - low) / span) * height).toFixed(1)}`)
     .join("");
 }
+
+/** Whether a strategy needs candles of at most half an hour. */
+export const withinTheDay = (rules: Rules | null) => !!rules && (rules.day_trade || !!rules.pullback);

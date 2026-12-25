@@ -1,7 +1,7 @@
 <script lang="ts">
   import OperandField from "../components/OperandField.svelte";
   import type { Desk } from "../lib/desk.svelte";
-  import { minutesOf, percent, timeframeName, timeframes } from "../lib/format";
+  import { minutesOf, percent, timeframeName, timeframes, withinTheDay } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
@@ -45,7 +45,7 @@
     desk.editing = { rules: structuredClone($state.snapshot(rules)) as T.Rules, saved: name, notes: "" };
     stats = null;
     tested = done = "";
-    if (rules.day_trade && minutesOf(timeframe) > 30) timeframe = "15min";
+    if (withinTheDay(rules) && minutesOf(timeframe) > 30) timeframe = "15min";
   }
 
   /** Opens one from the list, to be tested on something it is made for. */
@@ -114,8 +114,8 @@
   <form class="wish" onsubmit={(e) => { e.preventDefault(); void draft(); }}>
     <label class="cap" for="wish">{editing ? "Ask Claude to change it" : "Describe a strategy to Claude"}</label>
     <div class="ask">
-      <textarea id="wish" rows="2" bind:value={wish} placeholder={editing ? "Add a 2% stop, and only buy above the 200-bar average" : "Buy when RSI drops under 30 in an uptrend, sell when it recovers, 3% stop"}></textarea>
-      <button class="primary" disabled={busy || !wish.trim()}>{desk.busy.startsWith("Claude is") ? "Claude is writing…" : editing ? "Change with Claude" : "Draft with Claude"}</button>
+      <textarea id="wish" rows="2" bind:value={wish} disabled={!!editing?.rules.pullback} placeholder={editing?.rules.pullback ? "Claude can't change this one. Its settings are below; press + to have Claude write another." : editing ? "Add a 2% stop, and only buy above the 200-bar average" : "Buy when RSI drops under 30 in an uptrend, sell when it recovers, 3% stop"}></textarea>
+      <button class="primary" disabled={busy || !wish.trim() || !!editing?.rules.pullback}>{desk.busy.startsWith("Claude is") ? "Claude is writing…" : editing ? "Change with Claude" : "Draft with Claude"}</button>
     </div>
   </form>
   {#if editing}
@@ -123,13 +123,29 @@
       {#if editing.notes}<p class="notes">{editing.notes}</p>{/if}
       <div class="fields">
         <label class="cap wide">Name<input required maxlength="60" bind:value={editing.rules.name} /></label>
+        {#if editing.rules.pullback}
+          <label class="cap">Direction
+            <select bind:value={editing.rules.pullback.sides}><option value="both">Long and short</option><option value="long">Long only</option><option value="short">Short only</option></select>
+          </label>
+          <label class="cap">Take profit, × risk<input class="mono" type="number" step="any" min="0.5" max="10" required bind:value={editing.rules.pullback.target_r} /></label>
+          <label class="cap">When VWAP leaves yesterday's
+            <select bind:value={editing.rules.pullback.bias}><option value="block">Don't trade against it</option><option value="require">Only trade with it</option><option value="off">Ignore it</option></select>
+          </label>
+        {:else}
         <label class="cap">Stop loss %<input class="mono" type="number" step="any" min="0" max="99" required bind:value={editing.rules.stop_pct} /></label>
         <label class="cap">Take profit %<input class="mono" type="number" step="any" min="0" max="1000" required bind:value={editing.rules.target_pct} /></label>
         <label class="check"><input type="checkbox" bind:checked={editing.rules.day_trade} /> One trade a day, closed before the session ends</label>
         <label class="cap">Session
           <select bind:value={editing.rules.session}><option value="new_york">New York</option><option value="london">London</option></select>
         </label>
+        {/if}
       </div>
+      {#if editing.rules.pullback}
+        <section class="about" aria-label="How it trades">
+          <p>Buys a dip to the day's VWAP in an uptrend, and sells short a rise to it in a downtrend. The stop is one band beyond the VWAP and moves to the entry price after a gain of 1× the risk. It leaves after two closes on the wrong side of the VWAP, and trades twice a day at most.</p>
+          <p class="muted">After GlowVwap by blitz_algo on TradingView, with the author's default settings. Made for 5m and 15m candles of instruments with volume. Here the stop and target are judged at candle closes, not in between.</p>
+        </section>
+      {:else}
       {#each parts as [part, title, how] (part)}
         <section aria-label={title}>
           <div class="ph"><h2>{title}</h2><span class="muted">{how}</span></div>
@@ -144,6 +160,7 @@
           <button type="button" class="text more" disabled={editing.rules[part].length >= 8} onclick={() => editing?.rules[part].push({ left: { kind: "close" }, is: "above", right: { kind: "sma", period: 50 } })}>Add condition</button>
         </section>
       {/each}
+      {/if}
       <div class="actions">
         {#if editing.saved}<button type="button" class="quiet" disabled={busy} onclick={() => desk.deleteStrategy(editing.saved)}>Delete</button>{/if}
         <span class="done" role="status">{done}</span>
@@ -206,6 +223,7 @@
   .check { display: flex; align-items: center; gap: 8px; min-height: 28px; }
   .check .muted { margin-left: auto; text-align: right; }
   section { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+  .about { padding: 0 12px; max-width: 720px; }
   .condition { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
   .condition .quiet { margin-left: auto; }
   .more { margin: 8px 10px; }

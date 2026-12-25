@@ -111,6 +111,7 @@ fn candles() -> signaldesk_domain::market::Series {
         let (open, close) = (price(i), price(i + 1));
         Candle::new(start + chrono::TimeDelta::minutes(15 * i64::from(i)), open, open.max(close) + 0.2, open.min(close) - 0.2, close)
             .unwrap()
+            .with_volume(f64::from(1000 + i * 37 % 900))
     };
     Series::new((0..11_700).map(bar).collect())
 }
@@ -119,7 +120,16 @@ fn candles() -> signaldesk_domain::market::Series {
 #[cfg(unix)]
 #[test]
 fn an_exported_strategy_decides_as_the_backtest_does() {
-    use signaldesk_domain::{market::Timeframe, portable::session::new_york, rules::presets};
+    use signaldesk_domain::{
+        market::Timeframe,
+        portable::session::new_york,
+        rules::{
+            Comparison::{Above, Below},
+            Condition,
+            Operand::*,
+            Rules, presets,
+        },
+    };
 
     let series = candles();
     let bars = series.candles();
@@ -128,19 +138,30 @@ fn an_exported_strategy_decides_as_the_backtest_does() {
     let feed = format!(
         "int main() {{ Can_short = CAN_SHORT; Max_bars = 100000;\n\
          std::vector<datetime> t = {{{}}}; std::vector<double> o = {{{}}}, h = {{{}}}, l = {{{}}}, c = {{{}}};\n\
-         std::vector<long> v(t.size()); std::vector<int> s(t.size()); buys.resize(t.size()); sells.resize(t.size());\n\
-         OnInit(); OnCalculate((int)t.size(), 0, t, o, h, l, c, v, v, s);\n\
+         std::vector<long> v = {{{}}}, ticks(t.size(), 1); std::vector<int> s(t.size()); buys.resize(t.size()); sells.resize(t.size());\n\
+         OnInit(); OnCalculate((int)t.size(), 0, t, o, h, l, c, ticks, v, s);\n\
          for (size_t i = 0; i < t.size(); i++) printf(\"%d\\n\", (buys[i] != EMPTY_VALUE) - (sells[i] != EMPTY_VALUE)); }}\n",
         list(times),
         list(bars.iter().map(|b| b.open)),
         list(bars.iter().map(|b| b.high)),
         list(bars.iter().map(|b| b.low)),
         list(bars.iter().map(|b| b.close)),
+        list(bars.iter().map(|b| b.volume as i64)),
     );
+    let when = |left, is, right| Condition { left, is, right };
+    // What none of the ready-made ones uses.
+    let blocks = Rules {
+        name: "Order blocks".into(),
+        open_long: vec![when(Low, Below, BuyBlockTop { period: 20 }), when(Close, Above, VwapFromLow { period: 50 })],
+        close_long: vec![when(Close, Below, BuyBlockBottom { period: 20 })],
+        open_short: vec![when(High, Above, SellBlockBottom { period: 20 }), when(Close, Below, VwapFromHigh { period: 50 })],
+        close_short: vec![when(Close, Above, SellBlockTop { period: 20 })],
+        ..Rules::default()
+    };
     // One is still forming when the indicator looks.
     let closed = signaldesk_domain::market::Series::new(bars[..bars.len() - 1].to_vec());
     std::thread::scope(|scope| {
-        for (n, rules) in presets().into_iter().enumerate() {
+        for (n, rules) in presets().into_iter().chain([blocks]).enumerate() {
             let (feed, closed) = (&feed, &closed);
             scope.spawn(move || {
                 let can_short = n % 2 == 0;

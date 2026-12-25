@@ -119,6 +119,13 @@ impl Plan<'_> {
         }
     }
 
+    /// What to know about its figures on these candles.
+    pub fn caveat(&self, series: &Series) -> Option<&'static str> {
+        let Self::Own(rules) = self else { return None };
+        (rules.weighs_by_volume() && series.candles().iter().all(|c| c.volume == 0.0))
+            .then_some("There is no volume in this instrument's data, so every candle counts the same in its VWAP")
+    }
+
     pub fn stances(&self, series: &Series, timeframe: Timeframe, can_short: bool) -> Vec<Stance> {
         match self {
             Self::BuiltIn(strategy) => strategy.stances(series, can_short),
@@ -128,6 +135,11 @@ impl Plan<'_> {
 
     /// The indicators it uses that share the scale of the price.
     pub fn lines(&self, series: &Series) -> Vec<Line> {
+        if let Self::Own(rules) = self
+            && let Some(values) = rules.days_vwap(series)
+        {
+            return vec![Line { name: "Day's VWAP".into(), values }];
+        }
         let operands = match self {
             Self::BuiltIn(s) => vec![Operand::Sma { period: s.fast }, Operand::Sma { period: s.slow }],
             Self::Own(rules) => rules.on_the_price(),

@@ -1,9 +1,10 @@
-use super::indicators::{bollinger, ema, highest, lowest, opening_range, previous_day, rsi, sma};
+use super::indicators::{anchored_vwap, bollinger, ema, highest, lowest, opening_range, order_block, previous_day, rsi, sma};
 
 /// Fills in one side of a condition and says from which bar it is ready. Kinds: 0 a number, 1 open, 2 high, 3 low,
 /// 4 close, 5 simple average, 6 exponential average, 7 RSI, 8 highest high before, 9 lowest low before,
 /// 10 and 11 the high and low of the first `period` minutes of the session, 12 and 13 those of the day before, 14 and 15 the
-/// upper and lower Bollinger Bands, `number` standard deviations wide.
+/// upper and lower Bollinger Bands, `number` standard deviations wide, 16 and 17 the volume-weighted average since the lowest
+/// low and the highest high, 18 and 19 the top and bottom of the order block to buy from, 20 and 21 of the one to sell from.
 pub fn operand(
     kind: i32,
     period: usize,
@@ -12,6 +13,7 @@ pub fn operand(
     highs: &[f64],
     lows: &[f64],
     closes: &[f64],
+    volumes: &[f64],
     session: &[i32],
     days: &[i32],
     out: &mut [f64],
@@ -46,6 +48,20 @@ pub fn operand(
     } else if kind == 15 {
         bollinger(closes, period, -number, out);
         ready = period - 1;
+    } else if kind == 16 {
+        anchored_vwap(highs, lows, closes, volumes, period, false, out);
+        ready = period - 1;
+    } else if kind == 17 {
+        anchored_vwap(highs, lows, closes, volumes, period, true, out);
+        ready = period - 1;
+    } else if kind == 18 {
+        order_block(opens, highs, lows, closes, period, true, true, out);
+    } else if kind == 19 {
+        order_block(opens, highs, lows, closes, period, true, false, out);
+    } else if kind == 20 {
+        order_block(opens, highs, lows, closes, period, false, true, out);
+    } else if kind == 21 {
+        order_block(opens, highs, lows, closes, period, false, false, out);
     } else {
         for i in 0..closes.len() {
             out[i] = number;
@@ -63,9 +79,10 @@ pub fn operand(
     ready
 }
 
-/// Whether there is nothing to compare with: an opening range or a day before that isn't there is zero.
+/// Whether there is nothing to compare with: an opening range, a day before or an order block that isn't
+/// there is zero.
 pub fn missing(kind: i32, value: f64) -> bool {
-    kind >= 10 && kind <= 13 && value == 0.0
+    ((kind >= 10 && kind <= 13) || kind >= 18) && value == 0.0
 }
 
 /// The position to hold at each close: 1 long, 0 flat, -1 short.
@@ -82,6 +99,7 @@ pub fn rules(
     highs: &[f64],
     lows: &[f64],
     closes: &[f64],
+    volumes: &[f64],
     parts: &[i32],
     left_kinds: &[i32],
     left_periods: &[usize],
@@ -119,9 +137,9 @@ pub fn rules(
     let mut right: Vec<f64> = vec![0.0; len];
     for c in 0..parts.len() {
         let left_ready: usize =
-            operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, days, &mut left);
+            operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, volumes, session, days, &mut left);
         let right_ready: usize =
-            operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, days, &mut right);
+            operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, volumes, session, days, &mut right);
         for i in 0..len {
             let mut holds: bool = false;
             let waits: bool = missing(left_kinds[c], left[i]) || missing(right_kinds[c], right[i]);

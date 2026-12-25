@@ -43,6 +43,8 @@ pub struct ChartView {
     pub rule: Vec<String>,
     /// Why the strategy can't decide on this chart, if it can't.
     pub unfit: Option<String>,
+    /// What to know about the strategy's figures on these candles.
+    pub caveat: Option<&'static str>,
     pub lines: Vec<Line>,
     pub rsi_period: usize,
     pub rsi: Vec<Option<f64>>,
@@ -59,6 +61,8 @@ pub struct BacktestView {
     /// The strategy that was tested, and what it does in words.
     pub strategy: String,
     pub rule: Vec<String>,
+    /// What to know about its figures on these candles.
+    pub caveat: Option<&'static str>,
     #[serde(flatten)]
     pub report: Report,
 }

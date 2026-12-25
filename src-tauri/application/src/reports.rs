@@ -111,6 +111,7 @@ impl Desk {
             strategy: plan.name().to_owned(),
             rule: plan.sentences(),
             unfit: plan.fits(timeframe, instrument.class).err().map(|e| e.to_string()),
+            caveat: plan.caveat(&series),
             lines: plan.lines(&series).into_iter().map(|l| Line { values: l.values[from..].to_vec(), ..l }).collect(),
             rsi_period: plan.rsi_period(),
             rsi: rsi[from..].to_vec(),
@@ -142,7 +143,7 @@ impl Desk {
         }
         let from = last.map_or(warm_up, |n| series.len().saturating_sub(n).max(warm_up));
         let report = backtest::run(&series, plan, instrument, timeframe, from);
-        Ok(BacktestView { strategy: plan.name().to_owned(), rule: plan.sentences(), report })
+        Ok(BacktestView { strategy: plan.name().to_owned(), rule: plan.sentences(), caveat: plan.caveat(&series), report })
     }
 
     pub fn scorecard(&self, horizon: usize) -> Result<ScorecardView, AppError> {

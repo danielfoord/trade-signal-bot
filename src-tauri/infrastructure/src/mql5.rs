@@ -13,6 +13,9 @@ use std::{
 
 const LIBRARY: &str = include_str!("../../../mql5/Include/SignalDesk.mqh");
 const INDICATOR: &str = include_str!("strategy.mq5");
+/// What fills in the positions, for each kind of strategy.
+const CONDITIONS: &str = include_str!("conditions.mq5");
+const PULLBACK: &str = include_str!("pullback.mq5");
 
 fn list<T>(values: &[T], word: impl Fn(&T) -> String) -> String {
     values.iter().map(word).collect::<Vec<_>>().join(", ")
@@ -25,7 +28,13 @@ pub fn indicator(rules: &Rules) -> String {
     let period = |n: &usize| n.to_string();
     let about = [rules.name.clone()].into_iter().chain(rules.sentences()).map(|line| format!("// {line}\n")).collect::<String>();
     // The words come last, so that nothing in a name is taken for a place to fill in.
+    let pullback = rules.pullback.unwrap_or_default();
+    let decide = if rules.pullback.is_some() { PULLBACK } else { CONDITIONS };
     [
+        ("{DECIDE}", decide.replace("\r\n", "\n")),
+        ("{SIDES}", (pullback.sides as i32).to_string()),
+        ("{BIAS}", (pullback.bias as i32).to_string()),
+        ("{TARGET_R}", number(&pullback.target_r)),
         ("{PARTS}", list(&t.parts, whole)),
         ("{LEFT_KINDS}", list(&t.left_kinds, whole)),
         ("{LEFT_PERIODS}", list(&t.left_periods, period)),

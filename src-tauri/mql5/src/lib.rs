@@ -353,6 +353,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("session.rs", include_str!("../../domain/src/portable/session.rs")),
     ("ma_crossover.rs", include_str!("../../domain/src/portable/ma_crossover.rs")),
     ("rules.rs", include_str!("../../domain/src/portable/rules.rs")),
+    ("vwap_pullback.rs", include_str!("../../domain/src/portable/vwap_pullback.rs")),
 ];
 
 pub fn include_file() -> Result<String> {

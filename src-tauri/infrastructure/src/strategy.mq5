@@ -17,6 +17,7 @@
 input bool Can_short = true;   // Allow short positions
 input bool Alerts    = true;   // Alert when the position changes
 input int  Hours_ahead = 7;     // Hours your broker's clock is ahead of New York, for rules about the trading day
+input bool Count_volume = true; // Weigh a VWAP by volume; the backtest does only where its data has volume
 input int  Max_bars  = 5000;   // Bars to look at
 
 {LIBRARY}
@@ -55,6 +56,8 @@ int OnCalculate(const int rates_total,
    ArraySetAsSeries(high, false);
    ArraySetAsSeries(low, false);
    ArraySetAsSeries(close, false);
+   ArraySetAsSeries(tick_volume, false);
+   ArraySetAsSeries(volume, false);
    ArraySetAsSeries(buys, false);
    ArraySetAsSeries(sells, false);
    ArrayInitialize(buys, EMPTY_VALUE);
@@ -73,6 +76,15 @@ int OnCalculate(const int rates_total,
    ArrayCopy(lows, low, 0, from, count);
    ArrayCopy(closes, close, 0, from, count);
 
+   // Traded volume where the broker gives it, else the number of price changes.
+   bool traded = false;
+   for(int i = 0; i < count; i++)
+      traded = traded || volume[from + i] > 0;
+   double volumes[];
+   ArrayResize(volumes, count);
+   for(int i = 0; i < count; i++)
+      volumes[i] = !Count_volume ? 0.0 : (double)(traded ? volume[from + i] : tick_volume[from + i]);
+
    int times[];
    int session[];
    bool over[];
@@ -85,19 +97,9 @@ int OnCalculate(const int rates_total,
       times[i] = sd_from_new_york((int)(time[from + i] / 60) - Hours_ahead * 60);
    sd_trading_day(times, PeriodSeconds() / 60, {LONDON}, session, over, days);
 
-   int parts[] = {{PARTS}};
-   int left_kinds[] = {{LEFT_KINDS}};
-   int left_periods[] = {{LEFT_PERIODS}};
-   double left_numbers[] = {{LEFT_NUMBERS}};
-   int comparisons[] = {{COMPARISONS}};
-   int right_kinds[] = {{RIGHT_KINDS}};
-   int right_periods[] = {{RIGHT_PERIODS}};
-   double right_numbers[] = {{RIGHT_NUMBERS}};
    int stances[];
    ArrayResize(stances, count);
-   sd_rules(opens, highs, lows, closes, parts, left_kinds, left_periods, left_numbers, comparisons,
-            right_kinds, right_periods, right_numbers, {STOP}, {TARGET}, session, over, days, {DAY_TRADE}, Can_short, stances);
-
+{DECIDE}
    for(int i = 1; i < count; i++)
    {
       if(stances[i] > stances[i - 1])

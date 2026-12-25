@@ -1,7 +1,7 @@
 //! Strategies of the user's own: having Claude draft one, and taking one to MetaTrader. They are kept in the settings.
 
 use crate::{AppError, Desk, ports::Draft};
-use signaldesk_domain::rules::Rules;
+use signaldesk_domain::{DomainError, rules::Rules};
 use std::path::PathBuf;
 
 const LONGEST_WISH: usize = 4000;
@@ -9,6 +9,9 @@ const LONGEST_WISH: usize = 4000;
 impl Desk {
     /// Nothing is saved: the user tests the draft and decides.
     pub fn draft_strategy(&self, wish: &str, current: Option<&Rules>) -> Result<Draft, AppError> {
+        if current.is_some_and(|c| c.pullback.is_some()) {
+            return Err(DomainError::Unfit("Claude can't change this strategy: change its settings yourself, or start a new one").into());
+        }
         let settings = self.settings()?;
         let wish: String = wish.trim().chars().take(LONGEST_WISH).collect();
         let mut draft = self.claude.draft(&self.credential()?, &settings.model, &wish, current)?;

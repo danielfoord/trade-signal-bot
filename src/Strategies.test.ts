@@ -171,3 +171,27 @@ it("changes what a chart follows from the chart", async () => {
   await waitFor(async () => expect((await api.settings()).instruments[0]!.strategy).toBe(ORB));
   expect(await screen.findByRole("heading", { name: ORB })).toBeTruthy();
 });
+
+it("shows a VWAP pullback's own settings and tests it on short candles", async () => {
+  const api = fakeApi();
+  const [orb] = await api.presets();
+  const glow = { ...orb!, name: "GlowVwap pullback", day_trade: false, open_long: [], close_long: [], open_short: [], close_short: [], pullback: { sides: "both", bias: "block", target_r: 2 } as const };
+  api.presets = async () => [orb!, glow];
+  const backtest = vi.spyOn(api, "backtest");
+  render(App, { api });
+  await screen.findByRole("button", { name: /AAPL/ });
+  await fireEvent.click(button("Strategies"));
+  await screen.findByRole("button", { name: glow.name });
+  await click(glow.name);
+  expect(screen.queryByLabelText("Stop loss %")).toBeNull();
+  expect(screen.queryByText("Add condition")).toBeNull();
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Claude/ }).disabled).toBe(true);
+  await fireEvent.change(screen.getByRole("combobox", { name: "Direction" }), { target: { value: "long" } });
+  await fireEvent.input(screen.getByLabelText("Take profit, × risk"), { target: { value: "1.5" } });
+  await click("Backtest", "Test and use");
+  await screen.findByText(/AAPL 15m/);
+  expect(backtest.mock.lastCall?.[3]).toMatchObject({ pullback: { sides: "long", bias: "block", target_r: 1.5 } });
+  await click("Save strategy");
+  await screen.findByText("Saved.");
+  expect((await api.settings()).strategies[0]!.pullback).toEqual({ sides: "long", bias: "block", target_r: 1.5 });
+});

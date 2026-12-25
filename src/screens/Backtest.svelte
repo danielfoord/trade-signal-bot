@@ -3,7 +3,7 @@
   import Equity from "../components/Equity.svelte";
   import StrategyOptions from "../components/StrategyOptions.svelte";
   import type { Desk } from "../lib/desk.svelte";
-  import { isoDay, minutesOf, percent, price, timeframeName, timeframes } from "../lib/format";
+  import { isoDay, minutesOf, percent, price, timeframeName, timeframes, withinTheDay } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
@@ -55,7 +55,7 @@
   async function another() {
     await tick();
     // One that trades within the day can't be judged on longer candles.
-    if (desk.strategy(chosen)?.day_trade && minutesOf(timeframe) > 30) timeframe = "15min";
+    if (withinTheDay(desk.strategy(chosen)) && minutesOf(timeframe) > 30) timeframe = "15min";
     await run();
   }
 
@@ -128,6 +128,7 @@
     <div class="verdict">
       <p><strong>{result.strategy}</strong></p>
       {#each result.rule as sentence (sentence)}<p class="muted">{sentence}.</p>{/each}
+      {#if result.caveat}<p>{result.caveat}.</p>{/if}
     </div>
   {/if}
   <div class="ph"><h2>Performance</h2></div>

@@ -3,7 +3,10 @@
 use crate::{
     DomainError,
     market::{AssetClass, Candle, Series, Timeframe},
-    portable::rules::{missing, operand, rules},
+    portable::{
+        rules::{missing, operand, rules},
+        vwap_pullback::vwap_pullback,
+    },
     session::{self, Session},
     strategy::Stance,
 };
@@ -61,6 +64,27 @@ pub enum Operand {
         period: usize,
         value: f64,
     },
+    /// The average price by volume since the lowest low, or the highest high, of so many bars.
+    VwapFromLow {
+        period: usize,
+    },
+    VwapFromHigh {
+        period: usize,
+    },
+    /// The last falling candle before a close above so many bars, until a close below it.
+    BuyBlockTop {
+        period: usize,
+    },
+    BuyBlockBottom {
+        period: usize,
+    },
+    /// The last rising candle before a close below so many bars, until a close above it.
+    SellBlockTop {
+        period: usize,
+    },
+    SellBlockBottom {
+        period: usize,
+    },
 }
 
 impl Operand {
@@ -83,6 +107,12 @@ impl Operand {
             Self::PreviousLow => (13, 1, 0.0),
             Self::BollingerUpper { period, value } => (14, period, value),
             Self::BollingerLower { period, value } => (15, period, value),
+            Self::VwapFromLow { period } => (16, period, 0.0),
+            Self::VwapFromHigh { period } => (17, period, 0.0),
+            Self::BuyBlockTop { period } => (18, period, 0.0),
+            Self::BuyBlockBottom { period } => (19, period, 0.0),
+            Self::SellBlockTop { period } => (20, period, 0.0),
+            Self::SellBlockBottom { period } => (21, period, 0.0),
         }
     }
 
@@ -97,18 +127,18 @@ impl Operand {
     /// None where it isn't ready yet.
     pub fn values(self, series: &Series, session: Session) -> Vec<Option<f64>> {
         let (kind, period, number) = self.parts();
-        let [opens, highs, lows, closes] = prices(series);
+        let [opens, highs, lows, closes, volumes] = columns(series);
         let mut out = vec![0.0; series.len()];
         let clock = session::of(series, Timeframe::M15, session);
-        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &clock.session, &clock.days, &mut out);
+        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &volumes, &clock.session, &clock.days, &mut out);
         out.into_iter().enumerate().map(|(i, v)| (i >= ready && !missing(kind, v)).then_some(v)).collect()
     }
 }
 
-/// Opens, highs, lows and closes.
-fn prices(series: &Series) -> [Vec<f64>; 4] {
+/// Opens, highs, lows, closes and volumes.
+fn columns(series: &Series) -> [Vec<f64>; 5] {
     let of = |price: fn(&Candle) -> f64| series.candles().iter().map(price).collect();
-    [of(|c| c.open), of(|c| c.high), of(|c| c.low), of(|c| c.close)]
+    [of(|c| c.open), of(|c| c.high), of(|c| c.low), of(|c| c.close), of(|c| c.volume)]
 }
 
 impl fmt::Display for Operand {
@@ -130,6 +160,12 @@ impl fmt::Display for Operand {
             Self::PreviousLow => f.write_str("low of the day before"),
             Self::BollingerUpper { period, value } => write!(f, "upper Bollinger Band({period}, {value})"),
             Self::BollingerLower { period, value } => write!(f, "lower Bollinger Band({period}, {value})"),
+            Self::VwapFromLow { period } => write!(f, "VWAP from the {period}-bar low"),
+            Self::VwapFromHigh { period } => write!(f, "VWAP from the {period}-bar high"),
+            Self::BuyBlockTop { period } => write!(f, "top of the buy order block({period})"),
+            Self::BuyBlockBottom { period } => write!(f, "bottom of the buy order block({period})"),
+            Self::SellBlockTop { period } => write!(f, "top of the sell order block({period})"),
+            Self::SellBlockBottom { period } => write!(f, "bottom of the sell order block({period})"),
         }
     }
 }
@@ -162,6 +198,43 @@ impl fmt::Display for Condition {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sides {
+    #[default]
+    Both,
+    Long,
+    Short,
+}
+
+/// What a move of the VWAP away from yesterday's does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bias {
+    Off,
+    /// No position against it.
+    #[default]
+    Block,
+    /// Only positions with it.
+    Require,
+}
+
+/// The settings of the pullback to the day's VWAP, which keeps count of too much to be written as conditions.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pullback {
+    pub sides: Sides,
+    pub bias: Bias,
+    /// In times the distance to the stop.
+    pub target_r: f64,
+}
+
+impl Default for Pullback {
+    fn default() -> Self {
+        Self { sides: Sides::Both, bias: Bias::Block, target_r: 2.0 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
@@ -187,6 +260,9 @@ pub struct Rules {
     pub open_short: Vec<Condition>,
     #[serde(default)]
     pub close_short: Vec<Condition>,
+    /// Decides in place of all the above, except the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pullback: Option<Pullback>,
 }
 
 /// The conditions as the portable code takes them, one entry each.
@@ -212,6 +288,15 @@ impl Rules {
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > LONGEST_NAME || name.chars().any(char::is_control) {
             return fail("give it a name of at most 60 characters");
+        }
+        if let Some(pullback) = self.pullback {
+            if *self != (Self { name: self.name.clone(), pullback: self.pullback, ..Self::default() }) {
+                return fail("a VWAP pullback has no conditions, stop or target of its own");
+            }
+            if !(0.5..=10.0).contains(&pullback.target_r) {
+                return fail("the target is 0.5 to 10 times the risk");
+            }
+            return Ok(());
         }
         if self.open_long.is_empty() && self.open_short.is_empty() {
             return fail("it needs a condition to open a position on");
@@ -267,6 +352,12 @@ impl Rules {
                     | Operand::PreviousLow
                     | Operand::BollingerUpper { .. }
                     | Operand::BollingerLower { .. }
+                    | Operand::VwapFromLow { .. }
+                    | Operand::VwapFromHigh { .. }
+                    | Operand::BuyBlockTop { .. }
+                    | Operand::BuyBlockBottom { .. }
+                    | Operand::SellBlockTop { .. }
+                    | Operand::SellBlockBottom { .. }
             );
             if drawn && !found.contains(&o) {
                 found.push(o);
@@ -275,12 +366,46 @@ impl Rules {
         found
     }
 
+    /// The VWAP of each day, but for its first candle, so that one day's line doesn't run into the next.
+    pub(crate) fn days_vwap(&self, series: &Series) -> Option<Vec<Option<f64>>> {
+        self.pullback?;
+        let [opens, highs, lows, closes, volumes] = columns(series);
+        let days = session::of(series, Timeframe::M15, self.session).days;
+        let (mut vwap, mut signs) = (vec![0.0; series.len()], vec![0; series.len()]);
+        vwap_pullback(&opens, &highs, &lows, &closes, &volumes, &days, 15, 0, 0, 2.0, false, &mut vwap, &mut signs);
+        Some(vwap.into_iter().enumerate().map(|(i, v)| (i > 0 && days[i] == days[i - 1]).then_some(v)).collect())
+    }
+
     pub(crate) fn rsi_period(&self) -> Option<usize> {
         self.operands().find_map(|o| if let Operand::Rsi { period } = o { Some(period) } else { None })
     }
 
+    pub(crate) fn weighs_by_volume(&self) -> bool {
+        self.pullback.is_some() || self.operands().any(|o| matches!(o, Operand::VwapFromLow { .. } | Operand::VwapFromHigh { .. }))
+    }
+
     /// What it does, a sentence for each part.
     pub fn sentences(&self) -> Vec<String> {
+        if let Some(Pullback { sides, bias, target_r }) = self.pullback {
+            let side = match sides {
+                Sides::Both => "Go long in an uptrend or short in a downtrend",
+                Sides::Long => "Go long in an uptrend",
+                Sides::Short => "Go short in a downtrend",
+            };
+            let mut said = vec![
+                format!("{side}, when a candle dips to the day's VWAP and closes back on the side of the trend"),
+                "The trend is two closes in a row clear of a VWAP that slopes the same way, an hour or more into the day".into(),
+                format!("Stop at a close one band beyond the VWAP, or at the entry price after a gain of 1R. Take profit at {target_r}R"),
+                "Close after two closes on the wrong side of the VWAP, and on the next day's first candle. Two trades a day at most".into(),
+            ];
+            match bias {
+                Bias::Off => {}
+                Bias::Block => said.push("No trade against a move of the VWAP away from yesterday's".into()),
+                Bias::Require => said.push("Only trades with a move of the VWAP away from yesterday's".into()),
+            }
+            said.push("After GlowVwap by blitz_algo on TradingView".into());
+            return said;
+        }
         let list = |conditions: &[Condition], word: &str| conditions.iter().map(Condition::to_string).collect::<Vec<_>>().join(word);
         let mut said = Vec::new();
         for (side, opens, closes) in [("long", &self.open_long, &self.close_long), ("short", &self.open_short, &self.close_short)] {
@@ -307,6 +432,9 @@ impl Rules {
 
     /// The candles needed before every condition can be judged.
     pub fn warm_up(&self) -> usize {
+        if self.pullback.is_some() {
+            return 15;
+        }
         self.operands().filter(|o| o.opening().is_none()).map(|side| side.parts().1).max().unwrap_or(1) + 1
     }
 
@@ -319,6 +447,9 @@ impl Rules {
             ));
         }
         let bar = timeframe.duration().num_minutes() as usize;
+        if self.pullback.is_some() && bar > 30 {
+            return Err(DomainError::Unfit("this strategy follows the day's VWAP, so it needs shorter candles: use 5m or 15m"));
+        }
         let range = self.operands().filter_map(Operand::opening).all(|minutes| minutes % bar == 0);
         let by_the_day = self.day_trade || self.operands().any(|o| matches!(o, Operand::PreviousHigh | Operand::PreviousLow));
         if range && (!by_the_day || bar <= 60) {
@@ -347,15 +478,36 @@ impl Rules {
 
     /// The position to hold, decided at each candle's close.
     pub fn stances(&self, series: &Series, timeframe: Timeframe, can_short: bool) -> Vec<Stance> {
-        let [opens, highs, lows, closes] = prices(series);
+        let [opens, highs, lows, closes, volumes] = columns(series);
         let clock = session::of(series, timeframe, self.session);
-        let t = self.table();
         let mut signs = vec![0; series.len()];
+        if let Some(p) = self.pullback {
+            let (minutes, mut vwap) = (timeframe.duration().num_minutes() as i32, vec![0.0; series.len()]);
+            let (sides, bias) = (p.sides as i32, p.bias as i32);
+            vwap_pullback(
+                &opens,
+                &highs,
+                &lows,
+                &closes,
+                &volumes,
+                &clock.days,
+                minutes,
+                sides,
+                bias,
+                p.target_r,
+                can_short,
+                &mut vwap,
+                &mut signs,
+            );
+            return signs.into_iter().map(Stance::from_sign).collect();
+        }
+        let t = self.table();
         rules(
             &opens,
             &highs,
             &lows,
             &closes,
+            &volumes,
             &t.parts,
             &t.left_kinds,
             &t.left_periods,
@@ -459,6 +611,7 @@ pub fn presets() -> Vec<Rules> {
             close_short: when(Close, Above, OpeningHigh { period: 30 }),
             ..Rules::default()
         },
+        Rules { name: "GlowVwap pullback".into(), pullback: Some(Pullback::default()), ..Rules::default() },
     ]
 }
 
@@ -537,6 +690,7 @@ mod tests {
             close_long: when(Close, CrossesBelow, LowestLow { period: 10 }),
             open_short: when(Ema { period: 5 }, CrossesBelow, Sma { period: 20 }),
             close_short: when(Close, Above, HighestHigh { period: 10 }),
+            pullback: None,
         }
     }
 
@@ -621,6 +775,144 @@ mod tests {
         assert_eq!(last(BollingerLower { period: 8, value: 1.0 }), [None, Some(3.0)]);
     }
 
+    /// Back in the block and out again on the right side of the VWAP.
+    fn blocks() -> Rules {
+        Rules {
+            name: "Order block and anchored VWAP".into(),
+            open_long: [
+                when(Low, Below, BuyBlockTop { period: 20 }),
+                when(Close, Above, BuyBlockTop { period: 20 }),
+                when(Close, Above, VwapFromLow { period: 50 }),
+            ]
+            .concat(),
+            close_long: [when(Close, Below, BuyBlockBottom { period: 20 }), when(Close, Below, VwapFromLow { period: 50 })].concat(),
+            open_short: [
+                when(High, Above, SellBlockBottom { period: 20 }),
+                when(Close, Below, SellBlockBottom { period: 20 }),
+                when(Close, Below, VwapFromHigh { period: 50 }),
+            ]
+            .concat(),
+            close_short: [when(Close, Above, SellBlockTop { period: 20 }), when(Close, Above, VwapFromHigh { period: 50 })].concat(),
+            ..Rules::default()
+        }
+    }
+
+    /// Open, high, low, close and volume.
+    fn bars(rows: &[[f64; 5]]) -> Series {
+        let bar = |(i, r): (usize, &[f64; 5])| {
+            Candle::new(crate::market::fixtures::day(i as i64), r[0], r[1], r[2], r[3]).unwrap().with_volume(r[4])
+        };
+        Series::new(rows.iter().enumerate().map(bar).collect())
+    }
+
+    #[test]
+    fn an_anchored_vwap_starts_at_the_turn_and_weighs_by_volume() {
+        // Typical prices 20, 10, 13 and 16. The low is the second bar until it is more than three bars back.
+        let rows = |v: [f64; 4]| {
+            bars(&[
+                [20.0, 21.0, 19.0, 20.0, v[0]],
+                [10.0, 11.0, 9.0, 10.0, v[1]],
+                [13.0, 14.0, 12.0, 13.0, v[2]],
+                [16.0, 17.0, 15.0, 16.0, v[3]],
+            ])
+        };
+        let low = |v| VwapFromLow { period: 3 }.values(&rows(v), Session::NewYork);
+        assert_eq!(low([5.0, 1.0, 2.0, 3.0]), [None, None, Some(12.0), Some(14.0)]);
+        // Without volume each bar counts the same.
+        assert_eq!(low([0.0; 4]), [None, None, Some(11.5), Some(13.0)]);
+        // The highest of the last three is the first bar, and then the last one.
+        assert_eq!(VwapFromHigh { period: 3 }.values(&rows([1.0; 4]), Session::NewYork)[2..], [Some(43.0 / 3.0), Some(16.0)]);
+    }
+
+    #[test]
+    fn an_order_block_counts_after_the_break_until_a_close_through_it() {
+        let series = bars(&[
+            [10.0, 11.0, 9.0, 10.5, 0.0],
+            [10.5, 10.8, 9.5, 10.0, 0.0], // the last falling one
+            [10.0, 10.9, 9.9, 10.7, 0.0],
+            [10.7, 13.0, 10.6, 12.5, 0.0], // closes above the three before
+            [12.5, 12.6, 10.4, 11.0, 0.0], // back in it
+            [11.0, 11.1, 9.0, 9.2, 0.0],   // closes through it
+            [9.2, 9.8, 9.1, 9.5, 0.0],
+        ]);
+        let of = |o: Operand| o.values(&series, Session::NewYork);
+        assert_eq!(of(BuyBlockTop { period: 3 }), [None, None, None, None, Some(10.8), Some(10.8), None]);
+        assert_eq!(of(BuyBlockBottom { period: 3 }), [None, None, None, None, Some(9.5), Some(9.5), None]);
+        // The fall broke the lows, after the rise of the fourth bar.
+        assert_eq!(of(SellBlockTop { period: 3 }), [None, None, None, None, None, None, Some(13.0)]);
+        assert_eq!(of(SellBlockBottom { period: 3 })[6], Some(10.6));
+    }
+
+    #[test]
+    fn the_order_block_strategy_buys_the_return_and_leaves_below_the_block() {
+        let mut rows = vec![[100.0, 101.0, 99.0, 100.0, 1.0]; 50];
+        rows.extend([
+            [100.0, 100.5, 98.0, 99.0, 1.0],   // the block, 98 to 100.5
+            [99.0, 106.0, 99.0, 105.0, 1.0],   // the break
+            [105.0, 107.0, 104.0, 106.0, 1.0], // stays above it
+            [106.0, 106.0, 100.0, 105.0, 1.0], // dips in and closes above
+            [105.0, 106.0, 104.0, 105.5, 1.0],
+            [105.0, 105.0, 96.0, 97.0, 1.0], // through it
+        ]);
+        let stances = blocks().stances(&bars(&rows), Timeframe::D1, false);
+        assert_eq!(turns(&stances), [(53, Long), (55, Flat)]);
+    }
+
+    /// Two days of 15-minute bars. The first is level, and the second is given as open, high, low and close.
+    fn pullback_day(second: &[[f64; 4]]) -> Series {
+        let start = |day| chrono::NaiveDate::from_ymd_opt(2026, 7, day).unwrap().and_hms_opt(13, 30, 0).unwrap();
+        let level = [[100.0, 100.5, 99.5, 100.0]; 26];
+        let day = |date, rows: &[[f64; 4]]| -> Vec<Candle> {
+            let at = |i: usize| start(date) + chrono::TimeDelta::minutes(15 * i as i64);
+            rows.iter().enumerate().map(|(i, r)| Candle::new(at(i), r[0], r[1], r[2], r[3]).unwrap().with_volume(1.0)).collect()
+        };
+        Series::new([day(1, &level), day(2, second)].concat())
+    }
+
+    #[test]
+    fn a_vwap_pullback_buys_the_dip_and_leaves_as_its_author_says() {
+        let rise = [
+            [100.0, 100.6, 99.8, 100.5],
+            [100.5, 101.2, 100.4, 101.0],
+            [101.0, 101.7, 100.9, 101.5],
+            [101.5, 102.2, 101.4, 102.0],
+            [102.0, 102.7, 101.9, 102.5],
+            [102.5, 102.6, 101.9, 102.0],
+            [101.6, 102.2, 101.3, 102.0], // dips to the VWAP and closes above it
+        ];
+        let glow = presets().pop().unwrap();
+        let held = |rules: &Rules, after: &[[f64; 4]]| {
+            let all = [rise.as_slice(), after].concat();
+            turns(&rules.stances(&pullback_day(&all), Timeframe::M15, true)).into_iter().map(|(i, s)| (i - 26, s)).collect::<Vec<_>>()
+        };
+        let calm = [102.0, 102.4, 101.8, 102.2];
+        assert_eq!(held(&glow, &[calm, calm]), [(6, Long)]);
+        // The VWAP is 101.54 and the band 0.69 wide, so the risk is 1.15: 2R is at 104.30 and 1R at 103.15.
+        let up = |close: f64| [102.2, close + 0.1, 102.0, close];
+        assert_eq!(held(&glow, &[calm, up(104.0), up(104.2), up(104.5)]), [(6, Long), (10, Flat)]);
+        let nearer = Rules { pullback: Some(Pullback { target_r: 1.0, ..Pullback::default() }), ..glow.clone() };
+        assert_eq!(held(&nearer, &[calm, up(104.0)]), [(6, Long), (8, Flat)]);
+        // After a gain of 1R it goes no lower than where it was bought, at 102.
+        assert_eq!(held(&glow, &[calm, up(104.0), [102.2, 102.3, 101.8, 101.9]]), [(6, Long), (9, Flat)]);
+        assert_eq!(held(&glow, &[calm, [102.0, 102.1, 101.8, 101.9]]), [(6, Long)]);
+        assert_eq!(held(&glow, &[calm, [102.0, 102.1, 99.0, 99.2]]), [(6, Long), (8, Flat)]);
+        let shorts = Rules { pullback: Some(Pullback { sides: Sides::Short, ..Pullback::default() }), ..glow.clone() };
+        assert_eq!(held(&shorts, &[calm]), []);
+        // Nothing is held into the next day but for its first candle, and the line breaks there.
+        let days = glow.days_vwap(&pullback_day(&rise)).unwrap();
+        assert_eq!((days[25].is_some(), days[26], days[27].is_some()), (true, None, true));
+        assert!(glow.fits(Timeframe::M30, AssetClass::Stock).is_ok() && glow.fits(Timeframe::H1, AssetClass::Stock).is_err());
+    }
+
+    #[test]
+    fn a_later_candle_changes_no_order_block_or_vwap() {
+        let (all, rules) = (wave(400), blocks());
+        let full = rules.stances(&all, Timeframe::D1, true);
+        for n in [51, 120, 233, 399] {
+            assert_eq!(rules.stances(&Series::new(all.candles()[..n].to_vec()), Timeframe::D1, true), full[..n]);
+        }
+    }
+
     #[test]
     fn a_strategy_for_the_day_needs_short_candles() {
         let orb = &presets()[0];
@@ -631,14 +923,14 @@ mod tests {
         let before = Rules { open_long: when(Close, Above, PreviousHigh), ..simple() };
         assert!(before.fits(Timeframe::H1, stock).is_ok() && before.fits(Timeframe::H4, stock).is_err());
         // US stocks don't trade when London opens.
-        let london = presets().pop().unwrap();
+        let london = presets().into_iter().find(|p| p.session == Session::London).unwrap();
         assert!(london.fits(Timeframe::M15, forex).is_ok() && london.fits(Timeframe::M15, stock).is_err());
         assert_eq!(orb.warm_up(), 2);
     }
 
     #[test]
     fn the_ready_made_ones_make_sense() {
-        assert_eq!(presets().len(), 9);
+        assert_eq!(presets().len(), 10);
         assert!(presets().iter().all(|p| p.validate().is_ok()));
     }
 
@@ -660,6 +952,8 @@ mod tests {
             Rules { open_long: when(Close, Above, number(f64::INFINITY)), ..simple() },
             Rules { open_long: vec![simple().open_long[0]; 9], ..simple() },
             Rules { open_long: when(Close, Above, BollingerUpper { period: 20, value: 0.0 }), ..simple() },
+            Rules { pullback: Some(Pullback::default()), ..simple() },
+            Rules { pullback: Some(Pullback { target_r: 0.0, ..Pullback::default() }), name: "P".into(), ..Rules::default() },
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }
