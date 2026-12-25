@@ -14,6 +14,8 @@ export interface Instrument {
   class: AssetClass;
   cost_bps: number;
   financing_bps: number;
+  /** Whether it may go short. Without a say, stocks may not and the rest may. */
+  short?: boolean | null;
   /** The name of the user's strategy it follows. Without one it is the built-in rule. */
   strategy?: string | null;
 }

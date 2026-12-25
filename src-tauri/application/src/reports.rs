@@ -77,7 +77,7 @@ impl Desk {
         let candles = series.candles();
         let rsi = plan.rsi(&series);
         let atr = indicators::atr(candles, 14).last().copied().flatten();
-        let stances = plan.stances(&series, timeframe, instrument.class.can_short());
+        let stances = plan.stances(&series, timeframe, instrument.can_short());
         let from = candles.len().saturating_sub(ON_CHART);
         let marks = (from.max(1)..candles.len())
             .filter(|&i| stances[i] != stances[i - 1])
@@ -109,7 +109,7 @@ impl Desk {
             timeframe: timeframe.name(),
             candles: candles[from..].to_vec(),
             strategy: plan.name().to_owned(),
-            rule: plan.sentences(),
+            rule: plan.sentences(instrument.can_short()),
             unfit: plan.fits(timeframe, instrument.class).err().map(|e| e.to_string()),
             caveat: plan.caveat(&series),
             lines: plan.lines(&series).into_iter().map(|l| Line { values: l.values[from..].to_vec(), ..l }).collect(),
@@ -143,7 +143,12 @@ impl Desk {
         }
         let from = last.map_or(warm_up, |n| series.len().saturating_sub(n).max(warm_up));
         let report = backtest::run(&series, plan, instrument, timeframe, from);
-        Ok(BacktestView { strategy: plan.name().to_owned(), rule: plan.sentences(), caveat: plan.caveat(&series), report })
+        Ok(BacktestView {
+            strategy: plan.name().to_owned(),
+            rule: plan.sentences(instrument.can_short()),
+            caveat: plan.caveat(&series),
+            report,
+        })
     }
 
     pub fn scorecard(&self, horizon: usize) -> Result<ScorecardView, AppError> {

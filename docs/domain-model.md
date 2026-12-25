@@ -7,7 +7,7 @@ Claude gives its judgement and can only hold a new position back.
 
 | Word | Meaning |
 |---|---|
-| Instrument | A symbol, its class (stock, forex, commodity) and what trading it costs. |
+| Instrument | A symbol, its class (stock, forex, commodity), what trading it costs and whether it may go short. Until the user says, stocks may not and the rest may. |
 | Candle | Open, high, low, close and volume of one bar, by its UTC opening time. |
 | Timeframe | How long a bar lasts: 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. |
 | Series | Candles in time order, each time once. Only closed ones reach the rule. |
@@ -19,7 +19,7 @@ Claude gives its judgement and can only hold a new position back.
 | Order block | The last opposite candle before a close beyond the candles before it. It counts from the next candle until a close through it. |
 | VWAP pullback | A strategy that buys dips to the day's VWAP in an uptrend, or the mirror of it. It has settings instead of conditions. |
 | Draft | A strategy Claude wrote from the user's words. Nothing follows it until the user saves it and says so. |
-| Stance | Long, flat or short. Stocks are never short. |
+| Stance | Long, flat or short. Short only where the instrument may go short. |
 | Action | What to do to move between stances: buy, sell or hold. |
 | Signal | The rule's answer for one closed bar, with Claude's review if it was asked. |
 | Review | Claude agrees or disagrees, with confidence, risks and what would prove it wrong. |

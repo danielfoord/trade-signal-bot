@@ -48,7 +48,7 @@ pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Se
     let candles = series.candles();
     let last = series.last()?;
     let i = candles.len() - 1;
-    let stances = plan.stances(series, timeframe, instrument.class.can_short());
+    let stances = plan.stances(series, timeframe, instrument.can_short());
     let recent = backtest::run(series, plan, instrument, timeframe, candles.len() * 7 / 10);
     Some(Snapshot {
         symbol: instrument.symbol.to_string(),
@@ -57,7 +57,7 @@ pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Se
         rule_previous: stances[i.saturating_sub(1)],
         rule_target: stances[i],
         close: last.close,
-        rule: plan.sentences(),
+        rule: plan.sentences(instrument.can_short()),
         indicators: plan.lines(series).into_iter().map(|l| (l.name, l.values[i])).collect(),
         rsi: plan.rsi(series)[i],
         atr_14: indicators::atr(candles, 14)[i],

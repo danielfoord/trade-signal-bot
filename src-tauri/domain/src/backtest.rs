@@ -64,7 +64,7 @@ struct Position {
 
 /// Runs the rule over the candles from `from` on, starting with no position.
 pub fn run(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe, from: usize) -> Report {
-    let stances = plan.stances(series, timeframe, instrument.class.can_short());
+    let stances = plan.stances(series, timeframe, instrument.can_short());
     simulate(series, &stances, instrument, timeframe, from)
 }
 
@@ -185,7 +185,13 @@ mod tests {
     }
 
     fn instrument(cost_bps: f64, financing_bps: f64) -> Instrument {
-        Instrument { symbol: Symbol::new("T").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs { cost_bps, financing_bps } }
+        Instrument {
+            symbol: Symbol::new("T").unwrap(),
+            class: AssetClass::Forex,
+            strategy: None,
+            short: None,
+            costs: Costs { cost_bps, financing_bps },
+        }
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -224,6 +230,18 @@ mod tests {
         assert!(close(r.curve[1].drawdown_pct, 20.0));
         assert_eq!(r.stats.profit_factor, Some(0.0));
         assert!(r.stats.sortino < 0.0);
+    }
+
+    #[test]
+    fn a_stock_goes_short_once_the_user_allows_it() {
+        let falling = bars(&(0..60).map(|i| (200.0 - f64::from(i), 200.0 - f64::from(i))).collect::<Vec<_>>());
+        let strategy = Strategy { fast: 2, slow: 5, rsi_min_short: 0.0, ..Strategy::default() };
+        let stock = |short| Instrument { class: AssetClass::Stock, short, ..instrument(0.0, 0.0) };
+        let tested = |short| run(&falling, Plan::from(&strategy), &stock(short), Timeframe::D1, 20);
+        assert!(tested(None).trades.is_empty());
+        let allowed = tested(Some(true));
+        assert_eq!(allowed.trades[0].side, Stance::Short);
+        assert!(allowed.stats.total_return_pct > 0.0);
     }
 
     #[test]

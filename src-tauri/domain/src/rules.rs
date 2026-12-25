@@ -430,6 +430,11 @@ impl Rules {
         said
     }
 
+    /// Whether it would open a short where that is allowed.
+    pub(crate) fn goes_short(&self) -> bool {
+        self.pullback.map_or(!self.open_short.is_empty(), |p| p.sides != Sides::Long)
+    }
+
     /// The candles needed before every condition can be judged.
     pub fn warm_up(&self) -> usize {
         if self.pullback.is_some() {
@@ -735,7 +740,7 @@ mod tests {
         // Out through the other side, and nothing more that day; the next day starts afresh.
         let failed = orb.stances(&sessions(&[(0, 5, 102.0), (0, 8, 98.0), (0, 12, 102.0), (1, 3, 98.0)]), Timeframe::M15, true);
         assert_eq!(turns(&failed), [(5, Long), (8, Flat), (26 + 3, Short), (26 + 24, Flat)]);
-        // Stocks are never short, and nothing opens too late to be closed.
+        // Nothing goes short where that is off, and nothing opens too late to be closed.
         assert_eq!(turns(&orb.stances(&sessions(&[(0, 5, 98.0), (1, 24, 102.0)]), Timeframe::M15, false)), []);
         // A close beyond the opening bars' own range widens it.
         let wide = OpeningHigh { period: 30 }.values(&sessions(&[(0, 1, 104.0)]), Session::NewYork);
@@ -968,8 +973,8 @@ mod tests {
         let names: Vec<_> = lines.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["EMA(5)", "SMA(20)", "lowest low of the last 10 bars", "highest high of the last 10 bars"]);
         assert_eq!((lines[1].values[18], lines[1].values[19].is_some()), (None, true));
-        assert_eq!((plan.rsi_period(), plan.name(), plan.sentences().len()), (14, "Rich", 6));
-        assert_eq!(plan.sentences()[0], "Go long when EMA(5) is above SMA(20) and RSI(14) is below 70");
+        assert_eq!((plan.rsi_period(), plan.name(), plan.sentences(true).len()), (14, "Rich", 6));
+        assert_eq!(plan.sentences(true)[0], "Go long when EMA(5) is above SMA(20) and RSI(14) is below 70");
     }
 
     #[test]

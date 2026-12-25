@@ -93,14 +93,24 @@ impl Plan<'_> {
         }
     }
 
-    /// What it does, a sentence for each part.
-    pub fn sentences(&self) -> Vec<String> {
+    /// What it does with an instrument that may go short or not, a sentence for each part.
+    pub fn sentences(&self, can_short: bool) -> Vec<String> {
         match self {
-            Self::BuiltIn(s) => vec![
-                format!("Long while SMA({}) is above SMA({}), otherwise short, or flat for stocks", s.fast, s.slow),
-                format!("No new long above RSI({}) {}, no new short below {}", s.rsi_period, s.rsi_max_long, s.rsi_min_short),
-            ],
-            Self::Own(rules) => rules.sentences(),
+            Self::BuiltIn(s) => {
+                let otherwise = if can_short { "short" } else { "flat" };
+                let no_short = if can_short { format!(", no new short below {}", s.rsi_min_short) } else { String::new() };
+                vec![
+                    format!("Long while SMA({}) is above SMA({}), otherwise {otherwise}", s.fast, s.slow),
+                    format!("No new long above RSI({}) {}{no_short}", s.rsi_period, s.rsi_max_long),
+                ]
+            }
+            Self::Own(rules) => {
+                let mut said = rules.sentences();
+                if !can_short && rules.goes_short() {
+                    said.push("Shorts are off for this instrument. Settings can turn them on".into());
+                }
+                said
+            }
         }
     }
 
@@ -208,6 +218,21 @@ mod tests {
         let s = wave(500);
         assert!(P.stances(&s, true).contains(&Stance::Short));
         assert!(!P.stances(&s, false).contains(&Stance::Short));
+    }
+
+    #[test]
+    fn it_says_when_shorts_are_off() {
+        let plan = Plan::from(&P);
+        assert_eq!(plan.sentences(true)[0], "Long while SMA(5) is above SMA(20), otherwise short");
+        assert_eq!(plan.sentences(false), ["Long while SMA(5) is above SMA(20), otherwise flat", "No new long above RSI(14) 70"]);
+        let breakout = &crate::rules::presets()[0];
+        let own = Plan::from(breakout);
+        assert_eq!(own.sentences(true), breakout.sentences());
+        assert!(own.sentences(false).last().unwrap().starts_with("Shorts are off for this instrument"));
+        let long_only = Rules { open_short: vec![], ..breakout.clone() };
+        assert_eq!(Plan::from(&long_only).sentences(false), long_only.sentences());
+        let glow = crate::rules::presets().into_iter().find(|p| p.pullback.is_some()).unwrap();
+        assert_eq!(Plan::from(&glow).sentences(false).len(), glow.sentences().len() + 1);
     }
 
     #[test]

@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 19);
 
 const BUILT_IN = "Built-in trend rule";
-const RULE = "Long while SMA(20) is above SMA(50), otherwise short, or flat for stocks";
+const RULE = "Long while SMA(20) is above SMA(50), otherwise short";
 
 const breakout: T.Rules = {
   name: "30-minute opening range breakout",
