@@ -76,7 +76,7 @@ jobs:
             target: universal-apple-darwin
             rust: aarch64-apple-darwin x86_64-apple-darwin
             bundles: app,dmg
-            program: bundle/macos/Signal Desk.app/Contents/MacOS/signal-desk
+            program: bundle/macos/Signal Desk.app/Contents/MacOS/Signal Desk
           - name: windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -136,7 +136,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
       - if: runner.os == 'macOS'
-        run: scripts/check-macos-links.sh "$OUT/signal-desk"
+        run: scripts/check-macos-links.sh "$OUT/${{ matrix.program }}"
       - name: Start the app
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1440x900x24"' || '' }} node scripts/smoke.mjs "$OUT"/"${{ matrix.program }}" "screen-${{ matrix.name }}.png"
       - run: |
