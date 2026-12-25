@@ -6,7 +6,7 @@ advice, and a backtest says nothing certain about the future.
 
 ## Run it
 
-With [devbox](https://www.jetify.com/devbox): `devbox run dev`. Without it: Node 24, stable Rust and
+With [devbox](https://www.jetify.com/devbox): `devbox run dev`. Without it: Node 26, stable Rust and
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/), then `npm install` and `npm run tauri dev`.
 
 To try it without any key, turn on **Sample data** in Settings. For real use, add in Settings:
