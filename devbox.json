@@ -9,26 +9,30 @@
     "init_hook": [
       ". \"$DEVBOX_PROJECT_ROOT/scripts/xcode-env.sh\"",
       "rustup toolchain list 2>/dev/null | grep -q '^stable' || rustup toolchain install stable --profile minimal --component clippy,rustfmt",
-      "[ -d node_modules ] || npm install --no-audit --no-fund"
+      ". \"$DEVBOX_PROJECT_ROOT/scripts/packages.sh\""
     ],
     "scripts": {
       "dev": [
         ". \"$DEVBOX_PROJECT_ROOT/scripts/xcode-env.sh\"",
+        ". \"$DEVBOX_PROJECT_ROOT/scripts/packages.sh\"",
         "npm run tauri dev"
       ],
       "build": [
         ". \"$DEVBOX_PROJECT_ROOT/scripts/xcode-env.sh\"",
+        ". \"$DEVBOX_PROJECT_ROOT/scripts/packages.sh\"",
         "npm run tauri build",
         "scripts/check-macos-links.sh"
       ],
       "test": [
         ". \"$DEVBOX_PROJECT_ROOT/scripts/xcode-env.sh\"",
+        ". \"$DEVBOX_PROJECT_ROOT/scripts/packages.sh\"",
         "npm run ci"
       ],
       "release": [
         "gh workflow run release.yml --ref main -f version=\"${1:-}\""
       ],
       "browser": [
+        ". \"$DEVBOX_PROJECT_ROOT/scripts/packages.sh\"",
         "npm run dev"
       ],
       "changelog": [
