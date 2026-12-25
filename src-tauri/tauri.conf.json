@@ -17,7 +17,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVCRTEwRDVEOTg3MDI4RDYKUldUV0tIQ1lYUTNoVzhnaFM3UDNhZzN0ZG80WmNLUlNrWC9Tb1k5WWZNRnZibHh5a0JvRW5yU1kK",
       "endpoints": ["https://github.com/danielfoord/signal-desk-releases/releases/latest/download/latest.json"],
       "requireSignedVersion": true
     }
