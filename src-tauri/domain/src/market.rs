@@ -79,6 +79,9 @@ pub struct Costs {
 pub struct Instrument {
     pub symbol: Symbol,
     pub class: AssetClass,
+    /// The name of the user's strategy it follows. None is the built-in rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<String>,
     #[serde(flatten)]
     pub costs: Costs,
 }

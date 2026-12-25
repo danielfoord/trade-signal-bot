@@ -3,16 +3,17 @@
 use crate::App;
 use chrono::{NaiveDateTime, Utc};
 use signaldesk_application::{
-    Agenda, AppError, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
-    ports::{Secret, SignInStep},
+    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
+    ports::{Draft, Secret, SignInStep},
 };
 use signaldesk_domain::{
-    backtest::Report,
     market::{Symbol, Timeframe},
+    rules::Rules,
     schedule,
     sentiment::Sentiment,
     settings::Settings,
 };
+use std::path::PathBuf;
 use tauri::{State, ipc::Channel};
 
 /// An error as the page shows it.
@@ -137,9 +138,32 @@ pub async fn chart(state: State<'_, App>, symbol: String, timeframe: Timeframe) 
 }
 
 #[tauri::command]
-pub async fn backtest(state: State<'_, App>, symbol: String, timeframe: Timeframe, last: Option<usize>) -> Result<Report, Failure> {
+pub async fn backtest(
+    state: State<'_, App>,
+    symbol: String,
+    timeframe: Timeframe,
+    last: Option<usize>,
+    rules: Option<Rules>,
+) -> Result<BacktestView, Failure> {
     let symbol = self::symbol(&symbol)?;
-    work(&state, move |d| d.backtest(&symbol, timeframe, last)).await
+    work(&state, move |d| d.backtest(&symbol, timeframe, last, rules.as_ref())).await
+}
+
+/// Ready-made strategies to start from.
+#[tauri::command]
+pub fn presets() -> Vec<Rules> {
+    signaldesk_domain::rules::presets()
+}
+
+#[tauri::command]
+pub async fn draft_strategy(state: State<'_, App>, wish: String, current: Option<Rules>) -> Result<Draft, Failure> {
+    work(&state, move |d| d.draft_strategy(&wish, current.as_ref())).await
+}
+
+/// Gives the file it wrote.
+#[tauri::command]
+pub async fn export_mql5(state: State<'_, App>, rules: Rules) -> Result<PathBuf, Failure> {
+    work(&state, move |d| d.export_mql5(&rules)).await
 }
 
 #[tauri::command]

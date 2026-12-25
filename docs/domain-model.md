@@ -11,6 +11,10 @@ Claude gives its judgement and can only hold a new position back.
 | Candle | Open, high, low, close and volume of one bar, by its UTC opening time. |
 | Timeframe | How long a bar lasts: 15m, 1h, 4h, 1D, 1W. |
 | Series | Candles in time order, each time once. Only closed ones reach the rule. |
+| Strategy | What decides the stance: the built-in rule, or conditions of the user's own. Each instrument follows one. |
+| Condition | A comparison of two prices or indicators at a candle's close. |
+| Session | The New York Stock Exchange's day, 09:30 to 16:00 or 13:00, by its published calendar. |
+| Draft | A strategy Claude wrote from the user's words. Nothing follows it until the user saves it and says so. |
 | Stance | Long, flat or short. Stocks are never short. |
 | Action | What to do to move between stances: buy, sell or hold. |
 | Signal | The rule's answer for one closed bar, with Claude's review if it was asked. |
@@ -24,7 +28,8 @@ Claude gives its judgement and can only hold a new position back.
 
 ## Rules
 
-1. The rule is a fast and slow moving average with an RSI filter. Claude can't create a signal.
+1. A strategy makes every signal. The built-in one is a fast and slow moving average with an RSI filter. Claude can
+   draft a strategy, but can't create a signal.
 2. Claude and the news calendar can hold back a new position. Neither can block an exit.
 3. A candle that is still forming is never used.
 4. Backtests fill at the next bar's open and include costs. They leave out Claude and past blackouts.
@@ -38,3 +43,8 @@ Claude gives its judgement and can only hold a new position back.
 `infrastructure` implements the ports (files, Twelve Data, Claude, Forex Factory's calendar, the keychain).
 `src-tauri/src` and `cli` only call the application. In the interface, only `src/lib/tauri.ts` knows of Tauri.
 Tests in both languages fail if a layer reaches the wrong way.
+
+## MetaTrader
+
+A strategy can be exported as an MQL5 indicator with arrows and alerts. It places no trades. Its rules run in code that is
+translated from `domain/src/portable`, which the backtest runs too, so neither can be changed without the other.

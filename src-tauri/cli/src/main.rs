@@ -27,7 +27,7 @@ enum Command {
     },
     /// What recent news says about an instrument (needs a sign-in).
     News { symbol: String },
-    /// Backtest the rule on every instrument.
+    /// Backtest every instrument with the strategy it follows.
     Backtest,
     /// Compare signals Claude agreed with and those it didn't.
     Score {
@@ -93,9 +93,9 @@ fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
             );
             let mut problems = Vec::new();
             for i in &settings.instruments {
-                match desk.backtest(&i.symbol, settings.timeframe, None) {
+                match desk.backtest(&i.symbol, settings.timeframe, None, None) {
                     Ok(r) => {
-                        let s = r.stats;
+                        let s = r.report.stats;
                         println!(
                             "{:<9} {:>6} {:>9.1} {:>9.1} {:>8.1} {:>7.2} {:>7} {:>6.0}",
                             i.symbol.to_string(),

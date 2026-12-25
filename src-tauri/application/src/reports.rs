@@ -1,12 +1,13 @@
 //! Reading only: the watchlist, a chart, a backtest and the scorecard.
 
-use crate::{AppError, ChartView, Desk, JournalRow, Mark, ScorecardView, WatchRow};
+use crate::{AppError, BacktestView, ChartView, Desk, JournalRow, Mark, ScorecardView, WatchRow};
 use signaldesk_domain::{
-    backtest, indicators,
+    DomainError, backtest, indicators,
     market::{Series, Symbol, Timeframe},
+    rules::Rules,
     scorecard,
     signal::{Action, Proposal},
-    strategy::Stance,
+    strategy::{Line, Plan, Stance},
 };
 use std::collections::{HashMap, hash_map::Entry};
 
@@ -46,7 +47,9 @@ impl Desk {
                     Some(signal) => Some(signal.clone()),
                     None => {
                         let news = self.blackout(&settings, instrument, calendar.as_ref()).map(|b| b.reason);
-                        Proposal::from_rule(&series, &settings.strategy, instrument, settings.timeframe).ok().map(|p| p.decide(None, news))
+                        Proposal::from_rule(&series, settings.plan(instrument), instrument, settings.timeframe)
+                            .ok()
+                            .map(|p| p.decide(None, news))
                     }
                 };
                 row.action = signal.as_ref().map(|s| s.action);
@@ -61,14 +64,11 @@ impl Desk {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
         let series = self.series(&settings, instrument, timeframe)?;
-        let strategy = settings.strategy;
-        let closes = series.closes();
+        let plan = settings.plan(instrument);
         let candles = series.candles();
-        let fast = indicators::sma(&closes, strategy.fast);
-        let slow = indicators::sma(&closes, strategy.slow);
-        let rsi = indicators::rsi(&closes, strategy.rsi_period);
+        let rsi = plan.rsi(&series);
         let atr = indicators::atr(candles, 14).last().copied().flatten();
-        let stances = strategy.stances(&series, instrument.class.can_short());
+        let stances = plan.stances(&series, timeframe, instrument.class.can_short());
         let from = candles.len().saturating_sub(ON_CHART);
         let marks = (from.max(1)..candles.len())
             .filter(|&i| stances[i] != stances[i - 1])
@@ -92,15 +92,17 @@ impl Desk {
         let signal = known.cloned().or_else(|| {
             let calendar = self.current_calendar(&settings).0;
             let news = self.blackout(&settings, instrument, calendar.as_ref()).map(|b| b.reason);
-            Proposal::from_rule(&series, &strategy, instrument, timeframe).ok().map(|p| p.decide(None, news))
+            Proposal::from_rule(&series, plan, instrument, timeframe).ok().map(|p| p.decide(None, news))
         });
-        let report = backtest::run(&series, &strategy, instrument, timeframe, strategy.warm_up());
+        let report = backtest::run(&series, plan, instrument, timeframe, plan.warm_up());
         Ok(ChartView {
             symbol: symbol.to_string(),
             timeframe: timeframe.name(),
             candles: candles[from..].to_vec(),
-            fast: fast[from..].to_vec(),
-            slow: slow[from..].to_vec(),
+            strategy: plan.name().to_owned(),
+            rule: plan.sentences(),
+            lines: plan.lines(&series).into_iter().map(|l| Line { values: l.values[from..].to_vec(), ..l }).collect(),
+            rsi_period: plan.rsi_period(),
             rsi: rsi[from..].to_vec(),
             atr,
             marks,
@@ -110,14 +112,32 @@ impl Desk {
         })
     }
 
-    /// `last` limits it to that many of the latest candles.
-    pub fn backtest(&self, symbol: &Symbol, timeframe: Timeframe, last: Option<usize>) -> Result<backtest::Report, AppError> {
+    /// `last` limits it to that many of the latest candles. `draft` is a strategy to try in place of the instrument's own.
+    pub fn backtest(
+        &self,
+        symbol: &Symbol,
+        timeframe: Timeframe,
+        last: Option<usize>,
+        draft: Option<&Rules>,
+    ) -> Result<BacktestView, AppError> {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
+        let plan = match draft {
+            Some(rules) => {
+                rules.validate()?;
+                Plan::from(rules)
+            }
+            None => settings.plan(instrument),
+        };
+        plan.fits(timeframe)?;
         let series = self.series(&settings, instrument, timeframe)?;
-        let warm_up = settings.strategy.warm_up();
+        let warm_up = plan.warm_up();
+        if series.len() <= warm_up {
+            return Err(DomainError::NotEnoughCandles { needed: warm_up + 1, have: series.len() }.into());
+        }
         let from = last.map_or(warm_up, |n| series.len().saturating_sub(n).max(warm_up));
-        Ok(backtest::run(&series, &settings.strategy, instrument, timeframe, from))
+        let report = backtest::run(&series, plan, instrument, timeframe, from);
+        Ok(BacktestView { strategy: plan.name().to_owned(), rule: plan.sentences(), report })
     }
 
     pub fn scorecard(&self, horizon: usize) -> Result<ScorecardView, AppError> {
@@ -170,7 +190,8 @@ mod tests {
     fn a_chart_has_its_lines_marks_and_signal() {
         let (desk, world) = desk(World::sample());
         let view = desk.chart(&symbol(), Timeframe::D1).unwrap();
-        assert_eq!((view.candles.len(), view.fast.len(), view.slow.len(), view.rsi.len()), (500, 500, 500, 500));
+        assert_eq!((view.candles.len(), view.lines[0].values.len(), view.lines.len(), view.rsi.len()), (500, 500, 2, 500));
+        assert_eq!(view.strategy, "Built-in trend rule");
         assert!(view.sample && !view.marks.is_empty() && view.signal.is_some() && view.atr.is_some());
         assert!(view.marks.iter().any(|m| m.after_pct.is_some()));
         assert!(view.marks.iter().all(|m| m.time >= view.candles[0].time));
@@ -180,10 +201,10 @@ mod tests {
     #[test]
     fn a_backtest_can_be_limited_to_the_latest_candles() {
         let (desk, _) = desk(World::sample());
-        let all = desk.backtest(&symbol(), Timeframe::D1, None).unwrap();
-        let some = desk.backtest(&symbol(), Timeframe::D1, Some(100)).unwrap();
-        assert!(all.stats.bars > some.stats.bars);
-        assert_eq!(some.stats.bars, 100);
+        let all = desk.backtest(&symbol(), Timeframe::D1, None, None).unwrap();
+        let some = desk.backtest(&symbol(), Timeframe::D1, Some(100), None).unwrap();
+        assert!(all.report.stats.bars > some.report.stats.bars);
+        assert_eq!(some.report.stats.bars, 100);
     }
 
     #[test]

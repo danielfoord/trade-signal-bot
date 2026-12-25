@@ -4,7 +4,8 @@ use crate::{
     DomainError,
     calendar::NewsGuard,
     market::{AssetClass, Costs, Instrument, Symbol, Timeframe},
-    strategy::Strategy,
+    rules::Rules,
+    strategy::{Plan, Strategy},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -27,7 +28,10 @@ pub struct Settings {
     pub news_guard: NewsGuard,
     /// Let Claude read the news before it reviews a new position.
     pub news_in_review: bool,
+    /// The numbers of the built-in rule.
     pub strategy: Strategy,
+    /// The user's own.
+    pub strategies: Vec<Rules>,
     pub instruments: Vec<Instrument>,
 }
 
@@ -36,6 +40,7 @@ impl Default for Settings {
         let instrument = |symbol: &str, class, cost_bps, financing_bps| Instrument {
             symbol: Symbol::new(symbol).expect("a fixed symbol"),
             class,
+            strategy: None,
             costs: Costs { cost_bps, financing_bps },
         };
         Self {
@@ -48,6 +53,7 @@ impl Default for Settings {
             news_guard: NewsGuard::default(),
             news_in_review: true,
             strategy: Strategy::default(),
+            strategies: Vec::new(),
             instruments: vec![
                 instrument("AAPL", AssetClass::Stock, 10.0, 0.0),
                 instrument("MSFT", AssetClass::Stock, 10.0, 0.0),
@@ -65,8 +71,16 @@ impl Settings {
         if self.model.trim().is_empty() {
             return fail("name a Claude model");
         }
-        if !(self.strategy.warm_up() + 1..=5000).contains(&self.history) {
-            return fail("history must be longer than the slow average and at most 5000");
+        let mut names = HashSet::new();
+        for rules in &self.strategies {
+            rules.validate().map_err(|e| DomainError::InvalidSettings(format!("{}: {e}", rules.name)))?;
+            if !names.insert(rules.name.as_str()) {
+                return fail(&format!("two strategies are called {}", rules.name));
+            }
+        }
+        let longest = self.strategies.iter().map(Rules::warm_up).fold(self.strategy.warm_up(), usize::max);
+        if !(longest + 1..=5000).contains(&self.history) {
+            return fail(&format!("the strategies need more than {longest} candles of history, and at most 5000 can be kept"));
         }
         if self.news_guard.minutes_before > 1440 || self.news_guard.minutes_after > 1440 {
             return fail("a blackout reaches at most a day either side");
@@ -79,11 +93,20 @@ impl Settings {
             if !seen.insert(&i.symbol) {
                 return fail(&format!("{} is listed twice", i.symbol));
             }
+            if let Some(name) = i.strategy.as_deref().filter(|name| !names.contains(name)) {
+                return fail(&format!("{} follows {name}, which is not among the strategies", i.symbol));
+            }
             if ![i.costs.cost_bps, i.costs.financing_bps].iter().all(|c| (0.0..=1000.0).contains(c)) {
                 return fail(&format!("{}: costs run from 0 to 1000", i.symbol));
             }
         }
         Ok(())
+    }
+
+    /// The strategy an instrument follows.
+    pub fn plan(&self, instrument: &Instrument) -> Plan<'_> {
+        let own = instrument.strategy.as_ref().and_then(|name| self.strategies.iter().find(|s| s.name == *name));
+        own.map_or(Plan::BuiltIn(&self.strategy), Plan::Own)
     }
 
     pub fn instrument(&self, symbol: &Symbol) -> Result<&Instrument, DomainError> {
@@ -94,6 +117,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_instrument_follows_its_own_strategy() {
+        use crate::rules::{Comparison, Condition, Operand};
+        let above = Condition { left: Operand::Close, is: Comparison::Above, right: Operand::Sma { period: 200 } };
+        let rules = Rules { name: "Long run".into(), open_long: vec![above], stop_pct: 5.0, ..Rules::default() };
+        let mut settings = Settings { strategies: vec![rules.clone()], ..Settings::default() };
+        settings.instruments[0].strategy = Some("Long run".into());
+        assert_eq!(settings.validate(), Ok(()));
+        assert_eq!(settings.plan(&settings.instruments[0]), Plan::Own(&rules));
+        assert_eq!(settings.plan(&settings.instruments[1]), Plan::BuiltIn(&settings.strategy));
+        let mut unknown = settings.clone();
+        unknown.instruments[1].strategy = Some("Gone".into());
+        let twice = Settings { strategies: vec![rules.clone(), rules.clone()], ..settings.clone() };
+        let bad = Settings { strategies: vec![Rules { stop_pct: 0.0, ..rules }], ..settings.clone() };
+        for bad in [unknown, twice, bad, Settings { history: 200, ..settings }] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn the_defaults_hold_and_nonsense_does_not() {

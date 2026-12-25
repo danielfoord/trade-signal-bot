@@ -15,7 +15,9 @@
   /** What the figures on the screen are for: the choices above may have changed since. */
   let ran = $state("");
   const stats = $derived(result?.stats);
-  const strategy = $derived(desk.settings?.strategy);
+  /** Empty is the one the instrument follows. */
+  let chosen = $state("");
+  const followed = $derived(desk.settings?.instruments.find((i) => i.symbol === symbol)?.strategy ?? "Built-in trend rule");
   const rows = $derived(
     stats
       ? [
@@ -38,7 +40,8 @@
       result = null;
       ran = "";
       const what = `${symbol} ${timeframeName(timeframe)}`;
-      result = await desk.api.backtest(symbol, timeframe, last || null);
+      const rules = $state.snapshot(desk.settings?.strategies.find((s) => s.name === chosen)) ?? null;
+      result = await desk.api.backtest(symbol, timeframe, last || null, rules);
       ran = `${what} · ${result.stats.bars} bars · run at ${new Date().toLocaleTimeString("en-GB")}`;
     });
 
@@ -49,6 +52,12 @@
   <div class="controls">
     <label class="cap">Instrument
       <select bind:value={symbol}>{#each desk.rows as row (row.symbol)}<option>{row.symbol}</option>{/each}</select>
+    </label>
+    <label class="cap">Strategy
+      <select class="strategy" bind:value={chosen}>
+        <option value="">{followed}</option>
+        {#each desk.settings?.strategies ?? [] as s (s.name)}{#if s.name !== followed}<option>{s.name}</option>{/if}{/each}
+      </select>
     </label>
     <label class="cap">Timeframe
       <select bind:value={timeframe}>
@@ -64,8 +73,6 @@
     </label>
     <button class="primary" disabled={desk.busy !== ""} onclick={run}>Run backtest</button>
     <span class="mono" aria-live="polite">{ran}</span>
-    <span class="spacer"></span>
-    <span class="muted">Without Claude or news blackouts · costs included</span>
   </div>
   {#if result}
     <div class="curve">
@@ -97,12 +104,12 @@
   {/if}
 </div>
 <aside aria-label="Statistics">
-  {#if strategy}
+  {#if result}
     <div class="ph"><h2>Strategy tested</h2></div>
-    <p class="muted verdict">
-      The built-in rule: long while the {strategy.fast}-bar average is above the {strategy.slow}-bar one, otherwise short, or flat for
-      stocks. No new long above RSI({strategy.rsi_period}) {strategy.rsi_max_long}, no new short below {strategy.rsi_min_short}. The numbers are in Settings.
-    </p>
+    <div class="verdict">
+      <p><strong>{result.strategy}</strong></p>
+      {#each result.rule as sentence (sentence)}<p class="muted">{sentence}.</p>{/each}
+    </div>
   {/if}
   <div class="ph"><h2>Performance</h2></div>
   {#if stats}
@@ -110,7 +117,7 @@
       {#each rows as [name, value] (name)}<div class="kv"><span class="muted">{name}</span><span class="mono">{value}</span></div>{/each}
     </div>
     <p class="muted verdict">
-      The rule {stats.total_return_pct < stats.buy_hold_pct ? "trails" : "beats"} buy and hold over this period.
+      Without Claude or news blackouts, costs included. The strategy {stats.total_return_pct < stats.buy_hold_pct ? "trails" : "beats"} buy and hold over this period.
       {#if stats.trades < 30}{stats.trades} trades is a small sample.{/if}
     </p>
   {/if}
@@ -120,7 +127,7 @@
   .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .controls { display: flex; align-items: flex-end; gap: 12px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
   label select { display: block; margin-top: 4px; min-width: 110px; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink); }
-  .spacer { flex: 1; }
+  label .strategy { width: 260px; }
   .curve { height: 55%; flex: none; display: flex; flex-direction: column; }
   .key { color: var(--brand); }
   section { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border-top: 1px solid var(--line); }

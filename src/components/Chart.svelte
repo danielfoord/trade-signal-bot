@@ -9,7 +9,7 @@
     type UTCTimestamp,
   } from "lightweight-charts";
   import { utc } from "../lib/format";
-  import { overlays } from "../lib/overlays";
+  import { lineColour, overlays } from "../lib/overlays";
   import type { ChartView, Drawing } from "../lib/types";
 
   let { view, drawings, show }: { view: ChartView; drawings: Drawing[]; show: { sma: boolean; volume: boolean; rsi: boolean } } = $props();
@@ -57,8 +57,7 @@
         return series;
       };
       if (show.sma) {
-        line(view.fast, colour("--brand"));
-        line(view.slow, colour("--warn"));
+        view.lines.forEach((l, i) => line(l.values, colour(lineColour(i))));
       }
       if (show.rsi) {
         const rsi = line(view.rsi, colour("--brand"), 1);

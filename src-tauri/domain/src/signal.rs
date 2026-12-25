@@ -4,7 +4,7 @@ use crate::{
     DomainError,
     market::{Instrument, Series, Symbol, Timeframe},
     review::{Review, Verdict},
-    strategy::{Stance, Strategy},
+    strategy::{Plan, Stance},
 };
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -47,12 +47,13 @@ pub struct Proposal {
 
 impl Proposal {
     /// What the rule says about the latest candle. The series must hold closed candles only.
-    pub fn from_rule(series: &Series, strategy: &Strategy, instrument: &Instrument, timeframe: Timeframe) -> Result<Self, DomainError> {
-        let needed = strategy.warm_up() + 1;
+    pub fn from_rule(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe) -> Result<Self, DomainError> {
+        plan.fits(timeframe)?;
+        let needed = plan.warm_up() + 1;
         let (Some(last), true) = (series.last(), series.len() >= needed) else {
             return Err(DomainError::NotEnoughCandles { needed, have: series.len() });
         };
-        let stances = strategy.stances(series, instrument.class.can_short());
+        let stances = plan.stances(series, timeframe, instrument.class.can_short());
         Ok(Self {
             symbol: instrument.symbol.clone(),
             timeframe,
@@ -114,6 +115,7 @@ mod tests {
     use crate::{
         market::{AssetClass, Costs, fixtures::wave},
         review::Confidence,
+        strategy::Strategy,
     };
 
     fn review(verdict: Verdict) -> Review {
@@ -144,17 +146,18 @@ mod tests {
 
     #[test]
     fn a_proposal_comes_from_the_last_candle() {
-        let instrument = Instrument { symbol: Symbol::new("X").unwrap(), class: AssetClass::Forex, costs: Costs::default() };
+        let instrument =
+            Instrument { symbol: Symbol::new("X").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs::default() };
         let strategy = Strategy { fast: 5, slow: 20, ..Strategy::default() };
         let series = wave(120);
-        let proposal = Proposal::from_rule(&series, &strategy, &instrument, Timeframe::D1).unwrap();
+        let proposal = Proposal::from_rule(&series, Plan::from(&strategy), &instrument, Timeframe::D1).unwrap();
         assert_eq!(proposal.time(), series.last().unwrap().time);
         let (previous, stance) = proposal.stances();
         assert_eq!(proposal.needs_review(), previous != stance && stance != Stance::Flat);
         let signal = proposal.decide(None, None);
         assert_eq!((signal.previous, signal.stance, signal.vetoed), (previous, stance, false));
         assert_eq!(
-            Proposal::from_rule(&wave(10), &strategy, &instrument, Timeframe::D1),
+            Proposal::from_rule(&wave(10), Plan::from(&strategy), &instrument, Timeframe::D1),
             Err(DomainError::NotEnoughCandles { needed: 21, have: 10 })
         );
     }

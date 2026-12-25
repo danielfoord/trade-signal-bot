@@ -72,7 +72,7 @@ mod tests {
     use signaldesk_domain::market::{Costs, Symbol};
 
     fn instrument() -> Instrument {
-        Instrument { symbol: Symbol::new("AAPL").unwrap(), class: AssetClass::Stock, costs: Costs::default() }
+        Instrument { symbol: Symbol::new("AAPL").unwrap(), class: AssetClass::Stock, strategy: None, costs: Costs::default() }
     }
 
     #[test]

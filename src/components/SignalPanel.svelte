@@ -23,8 +23,7 @@
     <div class="cells mono">
       <div><span class="cap">Close</span>{price(signal.close)}</div>
       <div><span class="cap">Target</span>{target[signal.stance]}</div>
-      <!-- The rule gives up a position when the averages cross back; the slow one is where to watch. -->
-      <div><span class="cap">Invalid {signal.stance === "short" ? "above" : "below"}</span>{signal.stance === "flat" ? "–" : price(chart.slow.at(-1))}</div>
+      <div><span class="cap">RSI {chart.rsi_period}</span>{chart.rsi.at(-1)?.toFixed(1) ?? "–"}</div>
     </div>
   </section>
   <section>
@@ -44,7 +43,9 @@
 {/if}
 {#if chart}
   <section class="mono">
-    <h2>Rule backtest · {chart.symbol} {timeframeName(chart.timeframe)}</h2>
+    <h2>{chart.strategy}</h2>
+    {#each chart.rule as sentence (sentence)}<p class="muted rule">{sentence}.</p>{/each}
+    <h2>Backtest · {chart.symbol} {timeframeName(chart.timeframe)}</h2>
     <div class="kv"><span class="muted">Return</span><span>{percent(chart.backtest.total_return_pct)}</span></div>
     <div class="kv"><span class="muted">Buy and hold</span><span>{percent(chart.backtest.buy_hold_pct)}</span></div>
     <div class="kv"><span class="muted">Max drawdown</span><span>{Math.abs(chart.backtest.max_drawdown_pct).toFixed(1)}%</span></div>
@@ -56,6 +57,7 @@
 <style>
   section { padding: 12px; border-bottom: 1px solid var(--line); }
   .head { display: flex; justify-content: space-between; align-items: baseline; }
+  .rule { font-family: "IBM Plex Sans", system-ui, sans-serif; margin: 4px 0; }
   .big { font-size: 22px; line-height: 28px; font-weight: 600; }
   .cells { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; margin-top: 10px; background: var(--line); border: 1px solid var(--line); }
   .cells div { background: var(--surface); padding: 6px 8px; font-size: 14px; }

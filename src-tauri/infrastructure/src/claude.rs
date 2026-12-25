@@ -7,12 +7,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use signaldesk_application::{
     ChatTurn, PortError,
-    ports::{Answer, Claude, Credential, DrawingRequest, Snapshot},
+    ports::{Answer, Claude, Credential, Draft, DrawingRequest, Snapshot},
 };
 use signaldesk_domain::{
     drawing::Shape,
     market::Instrument,
     review::{Confidence, Review},
+    rules::Rules,
     sentiment::{Driver, Mood, Sentiment},
 };
 use std::{
@@ -42,6 +43,16 @@ blackout field names scheduled news, recommend no new position. Answer briefly a
 level (price), zone (price is the lower edge, price_to the upper one), trendline (time and price to time_to and price_to) and marker (time and price). \
 Times must be copied from the candles. Put 0 or an empty string in fields a kind doesn't use. Draw only what helps to answer. \
 You cannot place trades, and you give no personal financial advice.";
+
+const DRAFT: &str = "You turn a trader's description into rules that a program tests on past candles. A position opens when all \
+conditions of its open list hold at a candle's close, and closes when any condition of its close list does, or at the stop or \
+target. Stop and target are percentages from the entry close; 0 is none. A side that opens needs a close condition, a stop or a \
+target. Leave the short lists empty unless shorting is asked for or clearly fits. Operands: number (uses value), open, high, low, \
+close, and sma, ema, rsi, highest_high, lowest_low (use period, in bars). highest_high and lowest_low leave the current bar out. \
+opening_high and opening_low are the range of the first minutes of the New York session, with period in minutes (30 for a \
+30-minute range), and work on 15-minute candles. day_trade true allows one trade a day, closed before that session ends. \
+Put 0 in the field a kind doesn't use. Give it a short name. In notes, say in a few plain sentences what you chose yourself and \
+what in the description these rules can't express. Never promise that it makes money.";
 
 pub struct Anthropic {
     base: String,
@@ -326,6 +337,41 @@ impl Claude for Anthropic {
         let said: Said = serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's answer can't be read: {e}")))?;
         Ok(Answer { reply: said.answer, drawings: said.drawings.into_iter().filter_map(request).collect() })
     }
+
+    fn draft(&self, credential: &Credential, model: &str, wish: &str, current: Option<&Rules>) -> Result<Draft, PortError> {
+        let kinds =
+            ["number", "open", "high", "low", "close", "sma", "ema", "rsi", "highest_high", "lowest_low", "opening_high", "opening_low"];
+        let operand =
+            object(json!({"kind": {"type": "string", "enum": kinds}, "period": {"type": "integer"}, "value": {"type": "number"}}));
+        let is = json!({"type": "string", "enum": ["above", "below", "crosses_above", "crosses_below"]});
+        let list = json!({"type": "array", "items": object(json!({"left": operand, "is": is, "right": operand}))});
+        let rules = object(json!({
+            "name": {"type": "string"},
+            "stop_pct": {"type": "number"},
+            "target_pct": {"type": "number"},
+            "day_trade": {"type": "boolean"},
+            "open_long": list,
+            "close_long": list,
+            "open_short": list,
+            "close_short": list
+        }));
+        let schema = object(json!({"rules": rules, "notes": {"type": "string"}}));
+        let question = match current {
+            Some(rules) => {
+                let rules = serde_json::to_string(rules).map_err(|e| PortError(e.to_string()))?;
+                format!("The strategy as it is now:\n{rules}\n\nChange it like this, and keep the rest:\n{wish}")
+            }
+            None => wish.to_owned(),
+        };
+        let text = self.ask_for(credential, model, DRAFT, json!([{"role": "user", "content": question}]), schema)?;
+        #[derive(Deserialize)]
+        struct Said {
+            rules: Rules,
+            notes: String,
+        }
+        let said: Said = serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's strategy can't be read: {e}")))?;
+        Ok(Draft { rules: said.rules, notes: said.notes })
+    }
 }
 
 #[cfg(test)]
@@ -342,8 +388,8 @@ mod tests {
             rule_previous: Stance::Flat,
             rule_target: Stance::Long,
             close: 1.0,
-            fast_sma: None,
-            slow_sma: None,
+            rule: vec![],
+            indicators: vec![],
             rsi: None,
             atr_14: None,
             last_candles: vec![],
@@ -426,6 +472,26 @@ mod tests {
     }
 
     #[test]
+    fn a_strategy_is_drafted_or_changed() {
+        let side = |kind: &str, period: usize, value: f64| json!({"kind": kind, "period": period, "value": value});
+        let rules = json!({
+            "name": "Dips", "stop_pct": 3, "target_pct": 0, "close_long": [], "open_short": [], "close_short": [],
+            "open_long": [{"left": side("rsi", 14, 0.0), "is": "crosses_above", "right": side("number", 0, 30.0)}]
+        });
+        let text = json!({"rules": rules, "notes": "I chose the stop."}).to_string();
+        let (base, served) = server::once(200, &answered(&text));
+        let key = Credential::ApiKey("sk".into());
+        let draft = Anthropic { base }.draft(&key, "m", "buy dips", None).unwrap();
+        assert_eq!(draft.rules.validate(), Ok(()));
+        assert_eq!(draft.rules.sentences()[0], "Go long when RSI(14) crosses above 30");
+        assert!(!served.join().unwrap().contains("as it is now"));
+        let (base, served) = server::once(200, &answered(&text));
+        Anthropic { base }.draft(&key, "m", "tighter stop", Some(&draft.rules)).unwrap();
+        let asked = served.join().unwrap();
+        assert!(asked.contains("as it is now") && asked.contains("Dips") && asked.contains("tighter stop"));
+    }
+
+    #[test]
     fn a_stream_that_fails_or_breaks_off_is_an_error() {
         let whole = streamed(&["{}"], "end_turn");
         assert_eq!(read_stream(whole.as_bytes(), |_| {}).unwrap(), "{}");
@@ -438,7 +504,7 @@ mod tests {
 
     fn instrument() -> Instrument {
         use signaldesk_domain::market::{AssetClass, Costs, Symbol};
-        Instrument { symbol: Symbol::new("EUR/USD").unwrap(), class: AssetClass::Forex, costs: Costs::default() }
+        Instrument { symbol: Symbol::new("EUR/USD").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs::default() }
     }
 
     fn read_news(body: Value) -> (Result<Sentiment, PortError>, String) {

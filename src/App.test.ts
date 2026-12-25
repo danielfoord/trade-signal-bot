@@ -32,7 +32,7 @@ describe("the window", () => {
 
   it("names each screen in the side menu", async () => {
     await open();
-    for (const name of ["Terminal", "Claude drawings", "Backtest", "Scorecard", "Settings"]) {
+    for (const name of ["Terminal", "Claude drawings", "Strategies", "Backtest", "Scorecard", "Settings"]) {
       expect(screen.getByRole("button", { name }).querySelector(".tip")?.textContent).toBe(name);
     }
   });
@@ -148,7 +148,7 @@ describe("the window", () => {
     await open(api);
     await click("Backtest");
     expect(await screen.findByText(/AAPL 1D · 110 bars · run at/)).toBeTruthy();
-    expect(screen.getByText(/long while the 20-bar average is above the 50-bar one/)).toBeTruthy();
+    expect(screen.getByText(/Long while SMA\(20\) is above SMA\(50\)/)).toBeTruthy();
     api.backtest = async () => Promise.reject("no candles for AAPL at 1h yet");
     await click("Run backtest");
     expect((await screen.findByRole("alert")).textContent).toContain("no candles for AAPL at 1h");

@@ -3682,7 +3682,9 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "proc-macro2",
+ "signaldesk-application",
  "signaldesk-domain",
+ "signaldesk-infrastructure",
  "syn 3.0.10",
 ]
 

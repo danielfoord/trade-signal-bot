@@ -12,5 +12,9 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 signaldesk-domain.workspace = true
 syn = { version = "3", features = ["full"] }
 
+[dev-dependencies]
+signaldesk-application.workspace = true
+signaldesk-infrastructure.workspace = true
+
 [lints]
 workspace = true
