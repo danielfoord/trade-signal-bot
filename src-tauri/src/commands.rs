@@ -48,20 +48,20 @@ pub(crate) fn problems(list: Vec<(String, AppError)>) -> impl Iterator<Item = Pr
 }
 
 /// Downloads candles and looks for signals. Also used by the schedule.
-pub(crate) fn run(app: &App) -> Result<(RunReport, Vec<(String, AppError)>), AppError> {
+pub(crate) fn run(app: &App, timeframe: Timeframe) -> Result<(RunReport, Vec<(String, AppError)>), AppError> {
     // A panic elsewhere doesn't make the journal unsafe to use.
     let _one = app.analysing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Without a data key the stored candles are still worth looking at.
-    let fetched = app.desk.refresh().unwrap_or_else(|e| vec![("candles".into(), e)]);
+    let fetched = app.desk.refresh(timeframe).unwrap_or_else(|e| vec![("candles".into(), e)]);
     let review = app.desk.signed_in()?;
-    Ok((app.desk.analyse(review)?, fetched))
+    Ok((app.desk.analyse(timeframe, review)?, fetched))
 }
 
 #[tauri::command]
-pub async fn fetch_and_analyse(state: State<'_, App>) -> Result<Run, Failure> {
+pub async fn fetch_and_analyse(state: State<'_, App>, timeframe: Timeframe) -> Result<Run, Failure> {
     let app = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut report, mut all) = run(&app).map_err(|e| e.to_string())?;
+        let (mut report, mut all) = run(&app, timeframe).map_err(|e| e.to_string())?;
         all.append(&mut report.problems);
         let outcomes = serde_json::to_value(&report.outcomes).map_err(|e| e.to_string())?;
         Ok(Run { report: outcomes, problems: problems(all).collect() })

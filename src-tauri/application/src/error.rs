@@ -31,7 +31,7 @@ impl fmt::Display for AppError {
             Self::MissingSecret(s) => write!(f, "no {}: add it in Settings", s.title()),
             Self::SignedOut => f.write_str("not signed in to Claude: sign in from Settings"),
             Self::NoData(symbol) => {
-                write!(f, "no candles for {symbol} yet: Fetch and analyse gets them, for the timeframe chosen in Settings")
+                write!(f, "no candles for {symbol} yet: Fetch and analyse gets them, for the timeframe on the chart")
             }
         }
     }

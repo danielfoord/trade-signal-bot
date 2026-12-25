@@ -80,6 +80,16 @@ describe("desk", () => {
     expect(desk.chart?.symbol).toBe("EUR/USD");
   });
 
+  it("keeps the chart's timeframe until the one in Settings changes", async () => {
+    const { api, desk } = await ready();
+    await desk.show("AAPL", "1h");
+    await desk.runFinished([]);
+    expect([desk.timeframe, desk.chart?.timeframe]).toEqual(["1h", "1h"]);
+    await api.saveSettings({ ...(await api.settings()), timeframe: "4h" });
+    await desk.reload();
+    expect([desk.timeframe, desk.chart?.timeframe]).toEqual(["4h", "4h"]);
+  });
+
   it("reads the news and reports what goes wrong", async () => {
     const { api, desk } = await ready();
     await desk.readNews(false);

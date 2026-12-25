@@ -10,7 +10,8 @@ export interface Api {
   signedIn(): Promise<boolean>;
   signIn(onStep: (step: T.SignInStep) => void): Promise<void>;
   signOut(): Promise<void>;
-  fetchAndAnalyse(): Promise<T.Run>;
+  /** For the whole watchlist, on candles of this length. */
+  fetchAndAnalyse(timeframe: T.Timeframe): Promise<T.Run>;
   watchlist(): Promise<T.WatchRow[]>;
   chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;
   backtest(symbol: string, timeframe: T.Timeframe, last: number | null): Promise<T.Backtest>;

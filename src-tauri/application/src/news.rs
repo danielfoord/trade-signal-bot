@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     use crate::fakes::{World, desk};
     use crate::ports::Secret;
-    use signaldesk_domain::{calendar::Impact, signal::Action};
+    use signaldesk_domain::{calendar::Impact, market::Timeframe, signal::Action};
 
     fn symbol() -> Symbol {
         Symbol::new("AAPL").unwrap()
@@ -119,13 +119,13 @@ mod tests {
     fn a_new_position_waits_for_the_news_to_pass() {
         let (desk, world) = guarded();
         world.add_event(Impact::High, 10);
-        let outcome = desk.analyse(true).unwrap().outcomes[0].clone();
+        let outcome = desk.analyse(Timeframe::D1, true).unwrap().outcomes[0].clone();
         assert_eq!((outcome.signal.action, outcome.signal.held_for.as_deref()), (Action::Hold, Some("USD CPI")));
         assert!(outcome.waiting.unwrap().until.is_some());
         assert_eq!((world.journal().len(), world.reviews(), world.sent().len()), (0, 0, 0));
         // Once it has passed, the same candle is decided.
         world.clear_events();
-        assert_eq!(desk.analyse(true).unwrap().outcomes[0].signal.action, Action::Buy);
+        assert_eq!(desk.analyse(Timeframe::D1, true).unwrap().outcomes[0].signal.action, Action::Buy);
         assert_eq!(world.journal().len(), 1);
     }
 
@@ -133,7 +133,7 @@ mod tests {
     fn no_calendar_means_wait() {
         let (desk, world) = guarded();
         world.fail_calendar();
-        let report = desk.analyse(true).unwrap();
+        let report = desk.analyse(Timeframe::D1, true).unwrap();
         assert_eq!(report.problems[0].0, "calendar");
         assert_eq!(report.outcomes[0].waiting.as_ref().unwrap().until, None);
         assert!(world.journal().is_empty());
@@ -154,7 +154,7 @@ mod tests {
     fn a_reading_is_kept_for_a_while_and_informs_the_review() {
         let (desk, world) = guarded();
         assert_eq!(desk.last_sentiment(&symbol()).unwrap(), None);
-        desk.analyse(true).unwrap();
+        desk.analyse(Timeframe::D1, true).unwrap();
         assert!(world.reviewed_with_news());
         desk.sentiment(&symbol(), false).unwrap();
         assert_eq!(world.readings(), 1);
@@ -166,7 +166,7 @@ mod tests {
     fn a_review_goes_ahead_if_the_news_cannot_be_read() {
         let (desk, world) = guarded();
         world.fail_sentiment();
-        let report = desk.analyse(true).unwrap();
+        let report = desk.analyse(Timeframe::D1, true).unwrap();
         assert_eq!(report.outcomes[0].signal.action, Action::Buy);
         assert!(report.problems.iter().any(|(s, e)| s == "AAPL" && e.to_string().contains("search")));
     }

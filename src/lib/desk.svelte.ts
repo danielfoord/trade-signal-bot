@@ -56,15 +56,15 @@ export class Desk {
     });
   }
 
-  /** Reads the settings, the watchlist and the chart again. */
+  /** Reads the settings, the watchlist and the chart again. The chart stays as it is, unless the timeframe in Settings changed. */
   async reload(): Promise<void> {
     const settings = await this.api.settings();
+    const changed = settings.timeframe !== this.settings?.timeframe;
     this.settings = settings;
-    this.timeframe = settings.timeframe;
     this.rows = await this.api.watchlist();
     this.nextRun = await this.api.nextRun();
     const listed = this.rows.some((r) => r.symbol === this.symbol);
-    await this.show(listed ? this.symbol : (this.rows[0]?.symbol ?? ""), this.timeframe);
+    await this.show(listed ? this.symbol : (this.rows[0]?.symbol ?? ""), changed ? settings.timeframe : this.timeframe);
   }
 
   async show(symbol: string, timeframe: T.Timeframe): Promise<void> {
@@ -97,7 +97,7 @@ export class Desk {
 
   async fetchAndAnalyse(): Promise<void> {
     await this.attempt("Fetching and analysing", async () => {
-      const run = await this.api.fetchAndAnalyse();
+      const run = await this.api.fetchAndAnalyse(this.timeframe);
       await this.reload();
       this.report(run.problems);
     });

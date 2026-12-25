@@ -30,6 +30,26 @@ describe("the window", () => {
     expect(screen.getByText(/Sample data, not market prices/)).toBeTruthy();
   });
 
+  it("names each screen in the side menu", async () => {
+    await open();
+    for (const name of ["Terminal", "Claude drawings", "Backtest", "Scorecard", "Settings"]) {
+      expect(screen.getByRole("button", { name }).querySelector(".tip")?.textContent).toBe(name);
+    }
+  });
+
+  it("fetches the timeframe on the chart and stays there", async () => {
+    const api = await open();
+    const fetched = vi.spyOn(api, "fetchAndAnalyse");
+    const pressed = () => screen.getByRole("button", { name: "1H" }).getAttribute("aria-pressed");
+    await click("1H");
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Fetch and analyse" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await fireEvent.click(button);
+    expect(fetched).toHaveBeenCalledWith("1h");
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(pressed()).toBe("true");
+  });
+
   it("carries the brand", async () => {
     await open();
     expect(screen.getByRole("img", { name: "Signal Desk mark" })).toBeTruthy();
