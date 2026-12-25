@@ -16,14 +16,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Sign in to Claude in the browser.
+    Login,
     /// Download candles (needs TWELVEDATA_API_KEY).
     Fetch,
-    /// Signals for the latest closed candle (needs ANTHROPIC_API_KEY unless --no-claude).
+    /// Signals for the latest closed candle (needs a sign-in unless --no-claude).
     Signal {
         #[arg(long)]
         no_claude: bool,
     },
-    /// What recent news says about an instrument (needs ANTHROPIC_API_KEY).
+    /// What recent news says about an instrument (needs a sign-in).
     News { symbol: String },
     /// Backtest the rule on every instrument.
     Backtest,
@@ -44,6 +46,11 @@ fn report(problems: &[(String, AppError)]) -> ExitCode {
 
 fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
     match command {
+        Command::Login => {
+            desk.sign_in()?;
+            println!("Signed in.");
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Fetch => Ok(report(&desk.refresh()?)),
         Command::Signal { no_claude } => {
             let done = desk.analyse(!no_claude)?;

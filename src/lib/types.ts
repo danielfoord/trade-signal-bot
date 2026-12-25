@@ -7,7 +7,7 @@ export type Stance = "long" | "flat" | "short";
 export type Level = "low" | "medium" | "high";
 export type Impact = "high" | "medium" | "low" | "holiday";
 export type Mood = "bullish" | "neutral" | "bearish";
-export type Secret = "anthropic_key" | "twelve_data_key" | "webhook_url";
+export type Secret = "twelve_data_key" | "webhook_url";
 
 export interface Instrument {
   symbol: string;

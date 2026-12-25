@@ -149,10 +149,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        fakes::{World, desk},
-        ports::Secret,
-    };
+    use crate::fakes::{World, desk};
 
     fn symbol() -> Symbol {
         Symbol::new("AAPL").unwrap()
@@ -192,7 +189,7 @@ mod tests {
     #[test]
     fn the_scorecard_lists_what_claude_reviewed() {
         let (desk, _) = desk(World::buying());
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         desk.analyse(true).unwrap();
         let view = desk.scorecard(0).unwrap();
         assert_eq!((view.rows.len(), view.card.horizon, view.conclusive), (1, 1, false));

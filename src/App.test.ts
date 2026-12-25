@@ -73,7 +73,10 @@ describe("the window", () => {
   it("saves settings and keys", async () => {
     const api = await open();
     await click("Settings");
-    await fireEvent.input(await screen.findByLabelText(/Anthropic API key/), { target: { value: "sk-test" } });
+    await click("Sign in to Claude");
+    expect(await screen.findByText("Signed in.")).toBeTruthy();
+    await click("Sign out");
+    await fireEvent.input(await screen.findByLabelText(/Twelve Data API key/), { target: { value: "key" } });
     await fireEvent.click(screen.getByLabelText(/Yellow/));
     await click("Add instrument");
     await fireEvent.input(screen.getAllByLabelText("Symbol")[3]!, { target: { value: "GBP/USD" } });
@@ -83,7 +86,7 @@ describe("the window", () => {
     expect(settings.news_guard.impacts).toContain("low");
     expect(settings.instruments.at(-1)?.symbol).toBe("GBP/USD");
     await click("Forget");
-    await waitFor(async () => expect((await api.secretsSet())[0]).toEqual(["anthropic_key", false]));
+    await waitFor(async () => expect((await api.secretsSet())[0]).toEqual(["twelve_data_key", false]));
   });
 
   it("offers an update and installs it", async () => {

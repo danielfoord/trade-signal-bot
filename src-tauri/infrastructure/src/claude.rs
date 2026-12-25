@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use signaldesk_application::{
     ChatTurn, PortError,
-    ports::{Answer, Claude, DrawingRequest, Snapshot},
+    ports::{Answer, Claude, Credential, DrawingRequest, Snapshot},
 };
 use signaldesk_domain::{
     drawing::Shape,
@@ -63,7 +63,7 @@ fn text_of(body: &Value) -> Result<&str, PortError> {
 
 impl Anthropic {
     /// One request whose answer has to fit `schema`.
-    fn ask_for(&self, key: &str, model: &str, system: &str, messages: Value, schema: Value) -> Result<String, PortError> {
+    fn ask_for(&self, credential: &Credential, model: &str, system: &str, messages: Value, schema: Value) -> Result<String, PortError> {
         let body = json!({
             "model": model,
             "max_tokens": 8000,
@@ -71,7 +71,7 @@ impl Anthropic {
             "messages": messages,
             "output_config": {"format": {"type": "json_schema", "schema": schema}}
         });
-        let body = self.send(key, &body)?;
+        let body = self.send(credential, &body)?;
         text_of(&body).map(str::to_owned)
     }
 }
@@ -112,14 +112,14 @@ fn report(content: &[Value]) -> Result<Report, PortError> {
 }
 
 impl Anthropic {
-    fn send(&self, key: &str, body: &Value) -> Result<Value, PortError> {
-        let response = client(180)?
-            .post(format!("{}/v1/messages", self.base))
-            .header("x-api-key", key)
-            .header("anthropic-version", "2026-10-21")
-            .json(body)
-            .send()
-            .map_err(|e| failed("Claude", e))?;
+    fn send(&self, credential: &Credential, body: &Value) -> Result<Value, PortError> {
+        let request = client(180)?.post(format!("{}/v1/messages", self.base));
+        let request = match credential {
+            Credential::ApiKey(key) => request.header("x-api-key", key),
+            // The header the SDKs send with a sign-in token.
+            Credential::SignIn(token) => request.bearer_auth(token).header("anthropic-beta", "oauth-2025-04-20"),
+        };
+        let response = request.header("anthropic-version", "2026-10-21").json(body).send().map_err(|e| failed("Claude", e))?;
         let status = response.status();
         let body: Value = response.json().map_err(|e| failed("Claude", e))?;
         if !status.is_success() {
@@ -159,7 +159,7 @@ fn request(drawn: Drawn) -> Option<DrawingRequest> {
 }
 
 impl Claude for Anthropic {
-    fn review(&self, key: &str, model: &str, snapshot: &Snapshot) -> Result<Review, PortError> {
+    fn review(&self, credential: &Credential, model: &str, snapshot: &Snapshot) -> Result<Review, PortError> {
         let schema = object(json!({
             "verdict": {"type": "string", "enum": ["agree", "disagree"]},
             "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
@@ -168,11 +168,11 @@ impl Claude for Anthropic {
             "risks": {"type": "array", "items": {"type": "string"}}
         }));
         let data = serde_json::to_string(snapshot).map_err(|e| PortError(e.to_string()))?;
-        let text = self.ask_for(key, model, REVIEW, json!([{"role": "user", "content": data}]), schema)?;
+        let text = self.ask_for(credential, model, REVIEW, json!([{"role": "user", "content": data}]), schema)?;
         serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's review can't be read: {e}")))
     }
 
-    fn sentiment(&self, key: &str, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
+    fn sentiment(&self, credential: &Credential, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
         let mood = json!({"type": "string", "enum": ["bullish", "neutral", "bearish"]});
         let driver = object(json!({"headline": {"type": "string"}, "url": {"type": "string"}, "leaning": mood}));
         let schema = object(json!({
@@ -195,7 +195,7 @@ impl Claude for Anthropic {
                     {"name": "report_sentiment", "description": "Give the finished reading.", "input_schema": schema, "strict": true}
                 ]
             });
-            let answer = self.send(key, &body)?;
+            let answer = self.send(credential, &body)?;
             let blocks = answer["content"].as_array().cloned().unwrap_or_default();
             content.extend(blocks.iter().cloned());
             match answer["stop_reason"].as_str() {
@@ -218,7 +218,14 @@ impl Claude for Anthropic {
         Err(PortError("the news search took too long".into()))
     }
 
-    fn ask(&self, key: &str, model: &str, chart: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError> {
+    fn ask(
+        &self,
+        credential: &Credential,
+        model: &str,
+        chart: &Snapshot,
+        history: &[ChatTurn],
+        question: &str,
+    ) -> Result<Answer, PortError> {
         let drawing = object(json!({
             "kind": {"type": "string", "enum": ["level", "zone", "trendline", "marker"]},
             "label": {"type": "string"},
@@ -238,7 +245,7 @@ impl Claude for Anthropic {
             messages.push(json!({"role": "assistant", "content": turn.reply}));
         }
         messages.push(json!({"role": "user", "content": question}));
-        let text = self.ask_for(key, model, CHART, Value::Array(messages), schema)?;
+        let text = self.ask_for(credential, model, CHART, Value::Array(messages), schema)?;
         #[derive(Deserialize)]
         struct Said {
             reply: String,
@@ -282,12 +289,22 @@ mod tests {
     fn a_review_comes_back() {
         let text = r#"{"verdict":"disagree","confidence":"low","rationale":"r","invalidation":"i","risks":["x"]}"#;
         let (base, served) = server::once(200, &answered(text));
-        let review = Anthropic { base }.review("sk", "claude-x", &snapshot()).unwrap();
+        let review = Anthropic { base }.review(&Credential::ApiKey("sk".into()), "claude-x", &snapshot()).unwrap();
         assert_eq!(review.verdict, Verdict::Disagree);
         let asked = served.join().unwrap();
         for part in ["x-api-key: sk", "anthropic-version: 2026-10-21", "claude-x", "json_schema", "additionalProperties"] {
             assert!(asked.contains(part), "{part}");
         }
+    }
+
+    #[test]
+    fn a_sign_in_is_sent_as_a_bearer_token() {
+        let (base, served) = server::once(401, "{}");
+        let token = Credential::SignIn("tok".into());
+        assert!(Anthropic { base }.review(&token, "claude-x", &snapshot()).is_err());
+        let asked = served.join().unwrap().to_lowercase();
+        assert!(asked.contains("authorization: bearer tok") && asked.contains("anthropic-beta: oauth-2025-04-20"));
+        assert!(!asked.contains("x-api-key"));
     }
 
     #[test]
@@ -305,7 +322,7 @@ mod tests {
         let text = json!({"reply": "ok", "drawings": drawings}).to_string();
         let (base, served) = server::once(200, &answered(&text));
         let history = [ChatTurn { question: "earlier?".into(), reply: "yes".into() }];
-        let answer = Anthropic { base }.ask("sk", "m", &snapshot(), &history, "now?").unwrap();
+        let answer = Anthropic { base }.ask(&Credential::ApiKey("sk".into()), "m", &snapshot(), &history, "now?").unwrap();
         assert_eq!((answer.reply.as_str(), answer.drawings.len()), ("ok", 4));
         assert!(served.join().unwrap().contains("earlier?"));
     }
@@ -317,7 +334,7 @@ mod tests {
 
     fn read_news(body: Value) -> (Result<Sentiment, PortError>, String) {
         let (base, served) = server::once(200, &body.to_string());
-        let read = Anthropic { base }.sentiment("sk", "m", &instrument(), NaiveDateTime::default());
+        let read = Anthropic { base }.sentiment(&Credential::ApiKey("sk".into()), "m", &instrument(), NaiveDateTime::default());
         (read, served.join().unwrap())
     }
 
@@ -358,8 +375,8 @@ mod tests {
         }
         assert!(text_of(&json!({"stop_reason": "end_turn", "content": []})).is_err());
         let (base, _served) = server::once(429, r#"{"error":{"message":"slow down"}}"#);
-        assert!(Anthropic { base }.review("k", "m", &snapshot()).unwrap_err().0.contains("slow down"));
+        assert!(Anthropic { base }.review(&Credential::ApiKey("k".into()), "m", &snapshot()).unwrap_err().0.contains("slow down"));
         let (base, _served) = server::once(200, &answered("not json"));
-        assert!(Anthropic { base }.review("k", "m", &snapshot()).is_err());
+        assert!(Anthropic { base }.review(&Credential::ApiKey("k".into()), "m", &snapshot()).is_err());
     }
 }

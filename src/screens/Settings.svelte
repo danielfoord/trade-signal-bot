@@ -7,10 +7,12 @@
   let { desk }: { desk: Desk } = $props();
   let draft = $state<T.Settings | null>(null);
   let have = $state<Map<T.Secret, boolean>>(new Map());
-  let typed = $state<Record<T.Secret, string>>({ anthropic_key: "", twelve_data_key: "", webhook_url: "" });
+  let typed = $state<Record<T.Secret, string>>({ twelve_data_key: "", webhook_url: "" });
   let saved = $state("");
+  let signedIn = $state(false);
+  let signingIn = $state(false);
 
-  const secrets: [T.Secret, string][] = [["anthropic_key", "Anthropic API key"], ["twelve_data_key", "Twelve Data API key"], ["webhook_url", "Slack or Discord webhook"]];
+  const secrets: [T.Secret, string][] = [["twelve_data_key", "Twelve Data API key"], ["webhook_url", "Slack or Discord webhook"]];
   const impacts: [T.Impact, string][] = [["high", "Red"], ["medium", "Orange"], ["low", "Yellow"], ["holiday", "Holidays"]];
   const rules: [keyof T.Settings["strategy"], string][] = [["fast", "Fast average (bars)"], ["slow", "Slow average (bars)"], ["rsi_period", "RSI period (bars)"], ["rsi_max_long", "RSI ceiling for longs"], ["rsi_min_short", "RSI floor for shorts"]];
 
@@ -18,6 +20,7 @@
     void desk.attempt("Loading", async () => {
       draft = await desk.api.settings();
       have = new Map(await desk.api.secretsSet());
+      signedIn = await desk.api.signedIn();
     }),
   );
 
@@ -46,6 +49,17 @@
       have = new Map(await desk.api.secretsSet());
     });
 
+  const account = (act: () => Promise<void>) =>
+    desk.attempt("Signing in", async () => {
+      signingIn = true;
+      try {
+        await act();
+        signedIn = await desk.api.signedIn();
+      } finally {
+        signingIn = false;
+      }
+    });
+
   function add() {
     draft?.instruments.push({ symbol: "", class: "stock", cost_bps: 10, financing_bps: 0 });
   }
@@ -59,6 +73,20 @@
     }}
   >
     <div class="column">
+      <section>
+        <div class="ph"><h2>Claude account</h2></div>
+        <div class="box">
+          {#if signedIn}
+            <p>Signed in.</p>
+            <button type="button" class="quiet" onclick={() => account(() => desk.api.signOut())}>Sign out</button>
+          {:else}
+            <button type="button" disabled={signingIn} onclick={() => account(() => desk.api.signIn())}>
+              {signingIn ? "Finish in your browser…" : "Sign in to Claude"}
+            </button>
+            <p class="muted">The first time, this downloads Anthropic's command line tool. Requests use your API credits.</p>
+          {/if}
+        </div>
+      </section>
       <section>
         <div class="ph"><h2>API keys and alerts</h2></div>
         <div class="box">

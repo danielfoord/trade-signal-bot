@@ -20,8 +20,8 @@ pub use news::{Agenda, Blackout};
 pub use views::{ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{
-    CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Journal, MarketData, SampleData, Secrets, SentimentStore, SettingsStore,
-    Webhook,
+    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Journal, MarketData, SampleData, Secrets, SentimentStore,
+    SettingsStore, Webhook,
 };
 
 /// Everything the use cases work with.
@@ -30,6 +30,7 @@ pub struct Desk {
     pub candles: Box<dyn CandleStore>,
     pub journal: Box<dyn Journal>,
     pub secrets: Box<dyn Secrets>,
+    pub account: Box<dyn Account>,
     pub market: Box<dyn MarketData>,
     pub claude: Box<dyn Claude>,
     pub webhook: Box<dyn Webhook>,

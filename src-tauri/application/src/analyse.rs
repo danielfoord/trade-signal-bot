@@ -116,7 +116,7 @@ impl Desk {
         // A failed review journals nothing, so that the next run tries again.
         let said = match snapshot(settings, instrument, &series, timeframe) {
             Some(mut snapshot) if review && proposal.needs_review() && blackout.is_none() => {
-                let key = self.required(Secret::AnthropicKey)?;
+                let key = self.credential()?;
                 if settings.news_in_review && !settings.sample_data {
                     // The review goes ahead without the news if it can't be read.
                     match self.sentiment(&instrument.symbol, false) {
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_new_position_is_reviewed_journalled_and_sent() {
         let (desk, world) = desk(World::buying());
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         let report = desk.analyse(true).unwrap();
         assert!(report.problems.iter().all(|(s, _)| s != "AAPL"));
@@ -224,7 +224,7 @@ mod tests {
     fn a_veto_keeps_quiet() {
         let (desk, world) = desk(World::buying());
         world.set_verdict(Verdict::Disagree);
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         let signal = desk.analyse(true).unwrap().outcomes[0].signal.clone();
         assert_eq!((signal.action, signal.vetoed), (Action::Hold, true));
@@ -236,7 +236,7 @@ mod tests {
     fn a_missing_key_journals_nothing() {
         let (desk, world) = desk(World::buying());
         let report = desk.analyse(true).unwrap();
-        assert_eq!(report.problems[0].1, AppError::MissingSecret(Secret::AnthropicKey));
+        assert_eq!(report.problems[0].1, AppError::SignedOut);
         assert!(world.journal().is_empty());
         // Without Claude it goes through.
         assert_eq!(desk.analyse(false).unwrap().outcomes[0].signal.review, None);

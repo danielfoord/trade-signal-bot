@@ -1,6 +1,6 @@
 //! Scheduled news and what the headlines say.
 
-use crate::{AppError, Desk, ports::Secret};
+use crate::{AppError, Desk};
 use chrono::{NaiveDateTime, TimeDelta};
 use serde::Serialize;
 use signaldesk_domain::{
@@ -90,7 +90,7 @@ impl Desk {
         {
             return Ok(last);
         }
-        let key = self.required(Secret::AnthropicKey)?;
+        let key = self.credential()?;
         let read = self.claude.sentiment(&key, &settings.model, instrument, now)?.tidied();
         self.sentiments.save(&read)?;
         Ok(read)
@@ -101,6 +101,7 @@ impl Desk {
 mod tests {
     use super::*;
     use crate::fakes::{World, desk};
+    use crate::ports::Secret;
     use signaldesk_domain::{calendar::Impact, signal::Action};
 
     fn symbol() -> Symbol {
@@ -109,7 +110,7 @@ mod tests {
 
     fn guarded() -> (Desk, World) {
         let (desk, world) = desk(World::buying());
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         (desk, world)
     }

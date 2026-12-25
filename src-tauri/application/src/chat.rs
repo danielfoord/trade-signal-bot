@@ -1,6 +1,6 @@
 //! Questions about a chart. Claude answers and may draw; what doesn't fit the chart is left out and said so.
 
-use crate::{AppError, Desk, analyse::snapshot, ports::Secret};
+use crate::{AppError, Desk, analyse::snapshot};
 use serde::{Deserialize, Serialize};
 use signaldesk_domain::{
     drawing::{self, Drawing},
@@ -33,7 +33,7 @@ impl Desk {
         chart.news = self.last_sentiment(symbol)?;
         chart.blackout = self.blackout(&settings, instrument, self.current_calendar(&settings).0.as_ref()).map(|b| b.reason);
         let question: String = question.trim().chars().take(LONGEST_QUESTION).collect();
-        let key = self.required(Secret::AnthropicKey)?;
+        let key = self.credential()?;
         let history = &history[history.len().saturating_sub(TURNS_KEPT)..];
         let answer = self.claude.ask(&key, &settings.model, &chart, history, &question)?;
         let mut drawings = Vec::new();
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn what_does_not_fit_the_chart_is_left_out() {
         let (desk, world) = desk(World::buying());
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         let level = |price| DrawingRequest { label: "L".into(), shape: Shape::Level { price } };
         let mut asked = vec![level(1e9)];
         asked.extend((0..13).map(|_| level(150.0)));
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn only_the_last_turns_go_along() {
         let (desk, world) = desk(World::buying());
-        desk.set_secret(Secret::AnthropicKey, "a").unwrap();
+        desk.sign_in().unwrap();
         let turns: Vec<_> = (0..15).map(|i| ChatTurn { question: i.to_string(), reply: "r".into() }).collect();
         desk.ask(&symbol(), Timeframe::D1, &turns, "q").unwrap();
         assert_eq!(world.history_length(), 10);
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn a_question_needs_a_key_and_a_listed_symbol() {
         let (desk, _) = desk(World::buying());
-        assert_eq!(desk.ask(&symbol(), Timeframe::D1, &[], "q"), Err(AppError::MissingSecret(Secret::AnthropicKey)));
+        assert_eq!(desk.ask(&symbol(), Timeframe::D1, &[], "q"), Err(AppError::SignedOut));
         assert!(desk.ask(&Symbol::new("ZZZ").unwrap(), Timeframe::D1, &[], "q").is_err());
     }
 }
