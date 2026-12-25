@@ -160,7 +160,7 @@ pub(crate) fn simulate(series: &Series, stances: &[Stance], instrument: &Instrum
     Report { stats, trades, curve }
 }
 
-fn yearly_pct(equity: f64, years: f64) -> f64 {
+pub(crate) fn yearly_pct(equity: f64, years: f64) -> f64 {
     if years >= 1.0 / 12.0 && equity > 0.0 { (equity.powf(1.0 / years) - 1.0) * 100.0 } else { 0.0 }
 }
 

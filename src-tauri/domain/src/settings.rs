@@ -4,6 +4,7 @@ use crate::{
     DomainError,
     calendar::NewsGuard,
     market::{AssetClass, Costs, Instrument, Symbol, Timeframe},
+    rotation::Rotation,
     rules::Rules,
     strategy::{Plan, Strategy},
 };
@@ -30,6 +31,7 @@ pub struct Settings {
     pub news_in_review: bool,
     /// The numbers of the built-in rule.
     pub strategy: Strategy,
+    pub rotation: Rotation,
     /// The user's own.
     pub strategies: Vec<Rules>,
     pub instruments: Vec<Instrument>,
@@ -54,6 +56,7 @@ impl Default for Settings {
             news_guard: NewsGuard::default(),
             news_in_review: true,
             strategy: Strategy::default(),
+            rotation: Rotation::default(),
             strategies: Vec::new(),
             instruments: vec![
                 instrument("AAPL", AssetClass::Stock, 10.0, 0.0),
@@ -69,6 +72,7 @@ impl Settings {
     pub fn validate(&self) -> Result<(), DomainError> {
         let fail = |why: &str| Err(DomainError::InvalidSettings(why.into()));
         self.strategy.validate()?;
+        self.rotation.validate()?;
         if self.model.trim().is_empty() {
             return fail("name a Claude model");
         }

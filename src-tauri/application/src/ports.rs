@@ -10,6 +10,7 @@ use signaldesk_domain::{
     drawing::Shape,
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::Review,
+    rotation::Entry,
     rules::Rules,
     sentiment::Sentiment,
     session::Session,
@@ -53,6 +54,12 @@ pub trait CandleStore: Send + Sync {
 pub trait Journal: Send + Sync {
     fn read(&self) -> Result<Vec<Signal>, PortError>;
     fn append(&self, signal: &Signal) -> Result<(), PortError>;
+}
+
+/// The record of the monthly rotation, oldest first. It is only added to.
+pub trait RotationJournal: Send + Sync {
+    fn read(&self) -> Result<Vec<Entry>, PortError>;
+    fn append(&self, entry: &Entry) -> Result<(), PortError>;
 }
 
 pub trait Secrets: Send + Sync {

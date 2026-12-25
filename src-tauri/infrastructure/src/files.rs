@@ -1,13 +1,15 @@
 //! Settings in TOML, candles in CSV, the journal one JSON line per signal.
 
 use chrono::NaiveDateTime;
+use serde::{Serialize, de::DeserializeOwned};
 use signaldesk_application::{
     PortError,
-    ports::{CalendarStore, CandleStore, Journal, SentimentStore, SettingsStore},
+    ports::{CalendarStore, CandleStore, Journal, RotationJournal, SentimentStore, SettingsStore},
 };
 use signaldesk_domain::{
     calendar::Calendar,
     market::{Candle, Series, Symbol, Timeframe},
+    rotation::Entry,
     sentiment::Sentiment,
     settings::Settings,
     signal::Signal,
@@ -15,6 +17,7 @@ use signaldesk_domain::{
 use std::{
     fs,
     io::{ErrorKind, Write},
+    marker::PhantomData,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -109,20 +112,20 @@ impl CandleStore for CsvCandles {
     }
 }
 
-pub struct JsonlJournal {
+/// One JSON value a line, only ever added to.
+struct Lines<T> {
     path: PathBuf,
     /// The window and the scheduler may both want to write.
     lock: Mutex<()>,
+    of: PhantomData<fn() -> T>,
 }
 
-impl JsonlJournal {
-    pub fn new(path: PathBuf) -> Self {
-        Self { path, lock: Mutex::new(()) }
+impl<T: Serialize + DeserializeOwned> Lines<T> {
+    fn new(path: PathBuf) -> Self {
+        Self { path, lock: Mutex::new(()), of: PhantomData }
     }
-}
 
-impl Journal for JsonlJournal {
-    fn read(&self) -> Result<Vec<Signal>, PortError> {
+    fn read(&self) -> Result<Vec<T>, PortError> {
         let Some(text) = read(&self.path)? else { return Ok(Vec::new()) };
         text.lines()
             .enumerate()
@@ -131,9 +134,9 @@ impl Journal for JsonlJournal {
             .collect()
     }
 
-    fn append(&self, signal: &Signal) -> Result<(), PortError> {
+    fn append(&self, value: &T) -> Result<(), PortError> {
         let _held = self.lock.lock().map_err(|e| PortError(e.to_string()))?;
-        let line = serde_json::to_string(signal).map_err(|e| PortError(e.to_string()))?;
+        let line = serde_json::to_string(value).map_err(|e| PortError(e.to_string()))?;
         let write = || {
             if let Some(folder) = self.path.parent() {
                 fs::create_dir_all(folder)?;
@@ -144,11 +147,45 @@ impl Journal for JsonlJournal {
     }
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, PortError> {
+pub struct JsonlJournal(Lines<Signal>);
+
+impl JsonlJournal {
+    pub fn new(path: PathBuf) -> Self {
+        Self(Lines::new(path))
+    }
+}
+
+impl Journal for JsonlJournal {
+    fn read(&self) -> Result<Vec<Signal>, PortError> {
+        self.0.read()
+    }
+    fn append(&self, signal: &Signal) -> Result<(), PortError> {
+        self.0.append(signal)
+    }
+}
+
+pub struct JsonlRotation(Lines<Entry>);
+
+impl JsonlRotation {
+    pub fn new(path: PathBuf) -> Self {
+        Self(Lines::new(path))
+    }
+}
+
+impl RotationJournal for JsonlRotation {
+    fn read(&self) -> Result<Vec<Entry>, PortError> {
+        self.0.read()
+    }
+    fn append(&self, entry: &Entry) -> Result<(), PortError> {
+        self.0.append(entry)
+    }
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, PortError> {
     read(path)?.map(|text| serde_json::from_str(&text).map_err(|e| PortError(format!("{}: {e}", path.display())))).transpose()
 }
 
-fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), PortError> {
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), PortError> {
     replace(path, &serde_json::to_string(value).map_err(|e| PortError(e.to_string()))?)
 }
 
@@ -312,5 +349,16 @@ mod tests {
         assert!(TomlSettings::new(folder.join("a-folder")).load().is_err());
         fs::write(folder.join("a-file"), "").unwrap();
         assert!(TomlSettings::new(folder.join("a-file/settings.toml")).save(&Settings::default()).is_err());
+    }
+
+    #[test]
+    fn the_rotations_record_is_added_to() {
+        let journal = JsonlRotation::new(scratch("rotation").join("rotation.jsonl"));
+        assert_eq!(journal.read().unwrap(), []);
+        let month = |m| chrono::NaiveDate::from_ymd_opt(2026, m, 1).unwrap();
+        let entry = |m| Entry { month: month(m), at: month(m).into(), shares: 3, held: vec![Symbol::new("SPY").unwrap()] };
+        journal.append(&entry(1)).unwrap();
+        journal.append(&entry(2)).unwrap();
+        assert_eq!(journal.read().unwrap(), [entry(1), entry(2)]);
     }
 }

@@ -5,13 +5,15 @@ use crate::{
     commands::{self, Problem},
 };
 use chrono::{NaiveDateTime, TimeDelta, Utc};
-use signaldesk_application::describe;
+use signaldesk_application::{RotationUpdate, describe, describe_rotation};
 use signaldesk_domain::{market::Timeframe, schedule::next_run, signal::Action};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
 const TICK: Duration = Duration::from_secs(20);
+/// Between tries to get the rotation's candles.
+const AGAIN: TimeDelta = TimeDelta::minutes(5);
 
 fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
@@ -20,9 +22,20 @@ fn now() -> NaiveDateTime {
 pub fn start(handle: AppHandle, app: App) {
     std::thread::spawn(move || {
         let mut due: Option<(Timeframe, NaiveDateTime)> = None;
+        let mut tried: Option<NaiveDateTime> = None;
         loop {
             std::thread::sleep(TICK);
             let Ok(settings) = app.desk.settings() else { continue };
+            // The rotation has its own switch and its own candles. A data plan may let only some of them through at a time.
+            if tried.is_none_or(|at| now() - at >= AGAIN) && app.desk.rotation_is_due().unwrap_or(false) {
+                tried = Some(now());
+                if let Ok(RotationUpdate { recorded: Some(month), .. }) = commands::rotate(&app) {
+                    if settings.notify {
+                        let _ = handle.notification().builder().title("SignalDesk").body(describe_rotation(&month)).show();
+                    }
+                    let _ = handle.emit("rotation-recorded", ());
+                }
+            }
             if !settings.auto_run {
                 due = None;
                 continue;

@@ -13,7 +13,7 @@
   const values = $derived(curve.flatMap((p) => [p.strategy_pct, p.buy_hold_pct]));
   const low = $derived(Math.min(0, ...values) - 3);
   const high = $derived(Math.max(0, ...values) + 3);
-  const deepest = $derived(Math.min(-1, ...curve.map((p) => p.drawdown_pct)));
+  const deepest = $derived(Math.min(-1, ...curve.map((p) => -p.drawdown_pct)));
   const x = (i: number) => (i * plot) / Math.max(1, curve.length - 1);
   const y = (v: number) => ((high - v) / (high - low)) * top;
   const under = (v: number) => top + 18 + (v / deepest) * 80;
@@ -37,7 +37,7 @@
     <path class="hold" d={path((i) => y(curve[i]!.buy_hold_pct))} />
     <path class="rule" d={path((i) => y(curve[i]!.strategy_pct))} />
     <path class="grid" d="M0 {top + 18}H{width}" />
-    <path class="drawdown" d="M0 {top + 18}{path((i) => under(curve[i]!.drawdown_pct)).replace('M', 'L')}L{plot} {top + 18}Z" />
+    <path class="drawdown" d="M0 {top + 18}{path((i) => under(-curve[i]!.drawdown_pct)).replace('M', 'L')}L{plot} {top + 18}Z" />
     <text x="8" y={top + 92}>Drawdown</text>
     <text x={plot + 8} y={under(deepest) + 4}>{deepest.toFixed(0)}%</text>
     {#each dates as d (d.i)}<text x={x(d.i)} y={height - 6} text-anchor="middle">{d.text}</text>{/each}

@@ -18,7 +18,7 @@ mod server;
 pub use ant::Ant;
 pub use calendar::ForexFactory;
 pub use claude::Anthropic;
-pub use files::{CsvCandles, JsonCalendar, JsonSentiments, JsonlJournal, TomlSettings};
+pub use files::{CsvCandles, JsonCalendar, JsonSentiments, JsonlJournal, JsonlRotation, TomlSettings};
 pub use keychain::{Keychain, Vault};
 pub use mql5::{Mql5, indicator};
 pub use sample::Sample;
@@ -61,6 +61,8 @@ pub fn desk(folder: &Path) -> Desk {
         calendar_store: Box::new(JsonCalendar::new(folder.join("calendar.json"))),
         exporter: Box::new(Mql5::new(downloads().unwrap_or_else(|| folder.join("exports")))),
         scripts: Box::new(Rhai),
+        rotation_candles: Box::new(CsvCandles::new(folder.join("rotation"))),
+        rotation_journal: Box::new(JsonlRotation::new(folder.join("rotation.jsonl"))),
     }
 }
 

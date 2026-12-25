@@ -16,6 +16,25 @@ pub struct App {
     pub analysing: Arc<Mutex<()>>,
 }
 
+/// macOS words its own menu items with the program's file name, `signal-desk`. The app is called SignalDesk.
+#[cfg(target_os = "macos")]
+fn name_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+    let Some(menu) = app.menu() else { return Ok(()) };
+    for item in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = item else { continue };
+        for item in submenu.items()? {
+            if let MenuItemKind::Predefined(item) = item {
+                let text = item.text()?;
+                if text.contains("signal-desk") {
+                    item.set_text(text.replace("signal-desk", "SignalDesk"))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -23,6 +42,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Offer::default())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            name_menu(app)?;
             // The smoke test of a release points this somewhere empty.
             let folder = match std::env::var_os("SIGNAL_DESK_DATA") {
                 Some(folder) => folder.into(),
@@ -51,6 +72,8 @@ pub fn run() {
             commands::check_strategy,
             commands::draft_strategy,
             commands::export_mql5,
+            commands::rotation,
+            commands::update_rotation,
             commands::scorecard,
             commands::agenda,
             commands::sentiment,

@@ -30,6 +30,10 @@ Claude gives its judgement and can only hold a new position back.
 | Sentiment | Claude's reading of public news about an instrument, with links. |
 | Journal | Every signal made going forward. It is only added to. |
 | Scorecard | How journalled signals did, split by whether Claude agreed. |
+| Rotation | A few funds ranked once a month, of which the best are held in equal shares until the next. It is off until the user turns it on. |
+| Momentum | What the rotation ranks by: the mean of a fund's returns over 63, 126 and 252 candles, about 3, 6 and 12 months. |
+| Share | An equal part of the money. That of a fund that has fallen, or is under its 200-day average, stays in cash. |
+| Record | What the rotation said for each month, written down at the time. It is only added to. |
 | Drawing | A level, line, zone or marker that Claude puts on the chart. |
 
 ## Rules
@@ -44,6 +48,11 @@ Claude gives its judgement and can only hold a new position back.
 7. Code sees closed candles up to the one it decides, and nothing else: no files, no network, no clock. See
    `strategy-code.md`.
 8. If the calendar can't be read and the news guard is on, new positions wait.
+
+9. The rotation decides a month by the candles before it, and fills at its first open. Its backtest and what it says for
+   this month come from the same code. It never goes short, and Claude and the news have no say in it.
+10. A month goes on record once every fund has its candles, and stays as it was said. A month that began before the
+    rotation was turned on counts from the next open.
 
 ## Layers
 

@@ -60,6 +60,7 @@ export function fakeApi(now = Date.now()): Api {
     sample_data: true,
     news_guard: { enabled: true, minutes_before: 30, minutes_after: 30, impacts: ["high", "medium"] },
     news_in_review: true,
+    rotation: { on: false, hold: 3, cost_bps: 10, symbols: ["SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "GLD", "DBC", "VNQ"] },
     strategies: [],
     strategy: { fast: 20, slow: 50, rsi_period: 14, rsi_max_long: 70, rsi_min_short: 30 },
     instruments: [
@@ -96,7 +97,7 @@ export function fakeApi(now = Date.now()): Api {
     total_return_pct: 8.4,
     cagr_pct: 1.7,
     buy_hold_pct: 6.1,
-    max_drawdown_pct: -7.2,
+    max_drawdown_pct: 7.2,
     sharpe: 0.9,
     sortino: 1.2,
     trades: 6,
@@ -181,7 +182,7 @@ export function fakeApi(now = Date.now()): Api {
           open: false,
         },
       ],
-      curve: candles.slice(50).map((c, i) => ({ time: c.time, strategy_pct: i * 0.08, buy_hold_pct: i * 0.05, drawdown_pct: -(i % 9) / 3 })),
+      curve: candles.slice(50).map((c, i) => ({ time: c.time, strategy_pct: i * 0.08, buy_hold_pct: i * 0.05, drawdown_pct: (i % 9) / 3 })),
     }),
     presets: async () => [structuredClone(breakout), structuredClone(glow)],
     strategyCode: async (rules) => ({ ...noConditions, name: rules?.name ?? BUILT_IN, session: rules?.session ?? "new_york", code: rules?.code ?? sampleCode(rules) }),
@@ -194,6 +195,24 @@ export function fakeApi(now = Date.now()): Api {
       notes: `Sample draft for “${wish}”. The 3% stop is made up.`,
     }),
     exportMql5: async (rules) => `/Downloads/${rules.name}.mq5`,
+    rotation: async () => {
+      const { symbols, hold } = settings.rotation;
+      const held = symbols.slice(0, hold);
+      const month = `${stamp(now).slice(0, 7)}-01`;
+      const curve = candles.map((c, i) => ({ time: c.time, strategy_pct: i * 0.09, buy_hold_pct: (c.close / candles[0]!.close - 1) * 100, drawdown_pct: Math.max(0, 6 * Math.sin(i / 9)) }));
+      const track: T.Track = {
+        from: candles[0]!.time.slice(0, 10), total_pct: 14.3, yearly_pct: 10.8, worst_drop_pct: 6, hold_total_pct: 12.1, hold_yearly_pct: 9.4, hold_worst_drop_pct: 15.2,
+        months: ["01", "02", "03"].map((m, i) => ({ month: `2026-${m}-01`, held: symbols.slice(i, i + hold), shares: hold, return_pct: i - 0.8 })), curve,
+      };
+      return {
+        settings: structuredClone(settings.rotation), sample: settings.sample_data, month, held, shares: hold, recorded: settings.rotation.on ? stamp(now) : null,
+        changes: [{ symbol: symbols.at(-1)!, move: "sell" }, ...held.map((symbol, i) => ({ symbol, move: i ? "keep" : "buy" }) as const)],
+        ranks: symbols.map((symbol, i) => ({ symbol, score_pct: 12 - i * 2.4, rising: i < 5, held: i < hold })),
+        ahead: held, last_candle: candles.at(-1)!.time, behind: [], backtest: track, result: { ...track, from: null, months: [], curve: [] },
+      };
+    },
+    updateRotation: async () => ({ left: [], downloaded: 0, problems: [] }),
+    onRotationRecorded: async () => () => {},
     scorecard: async (horizon) => ({
       card: { horizon, agreed: { count: 4, mean_pct: 1.2 }, disagreed: { count: 2, mean_pct: -0.3 } },
       conclusive: false,
