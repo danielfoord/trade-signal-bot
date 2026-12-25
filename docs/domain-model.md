@@ -9,7 +9,7 @@ Claude gives its judgement and can only hold a new position back.
 |---|---|
 | Instrument | A symbol, its class (stock, forex, commodity) and what trading it costs. |
 | Candle | Open, high, low, close and volume of one bar, by its UTC opening time. |
-| Timeframe | How long a bar lasts: 15m, 1h, 4h, 1D, 1W. |
+| Timeframe | How long a bar lasts: 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. |
 | Series | Candles in time order, each time once. Only closed ones reach the rule. |
 | Strategy | What decides the stance: the built-in rule, or conditions of the user's own. Each instrument follows one. |
 | Condition | A comparison of two prices or indicators at a candle's close. |

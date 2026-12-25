@@ -1,7 +1,7 @@
 //! The same use cases as the window, from a terminal. Alerts only.
 
 use clap::{Parser, Subcommand};
-use signaldesk_application::{AppError, Desk, describe, ports::SignInStep};
+use signaldesk_application::{AppError, Desk, Tested, describe, ports::SignInStep};
 use signaldesk_domain::market::Symbol;
 use std::{path::PathBuf, process::ExitCode};
 
@@ -93,7 +93,7 @@ fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
             );
             let mut problems = Vec::new();
             for i in &settings.instruments {
-                match desk.backtest(&i.symbol, settings.timeframe, None, None) {
+                match desk.backtest(&i.symbol, settings.timeframe, None, Tested::Followed) {
                     Ok(r) => {
                         let s = r.report.stats;
                         println!(

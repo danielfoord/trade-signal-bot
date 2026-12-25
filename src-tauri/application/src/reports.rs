@@ -15,6 +15,15 @@ use std::collections::{HashMap, hash_map::Entry};
 const ON_CHART: usize = 500;
 const AFTER: usize = 10;
 
+/// Which strategy to backtest on an instrument.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tested<'a> {
+    /// The one the instrument follows.
+    Followed,
+    BuiltIn,
+    Own(&'a Rules),
+}
+
 impl Desk {
     pub fn watchlist(&self) -> Result<Vec<WatchRow>, AppError> {
         let settings = self.settings()?;
@@ -101,6 +110,7 @@ impl Desk {
             candles: candles[from..].to_vec(),
             strategy: plan.name().to_owned(),
             rule: plan.sentences(),
+            unfit: plan.fits(timeframe, instrument.class).err().map(|e| e.to_string()),
             lines: plan.lines(&series).into_iter().map(|l| Line { values: l.values[from..].to_vec(), ..l }).collect(),
             rsi_period: plan.rsi_period(),
             rsi: rsi[from..].to_vec(),
@@ -112,25 +122,20 @@ impl Desk {
         })
     }
 
-    /// `last` limits it to that many of the latest candles. `draft` is a strategy to try in place of the instrument's own.
-    pub fn backtest(
-        &self,
-        symbol: &Symbol,
-        timeframe: Timeframe,
-        last: Option<usize>,
-        draft: Option<&Rules>,
-    ) -> Result<BacktestView, AppError> {
+    /// `last` limits it to that many of the latest candles. Candles it lacks are downloaded.
+    pub fn backtest(&self, symbol: &Symbol, timeframe: Timeframe, last: Option<usize>, tested: Tested) -> Result<BacktestView, AppError> {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
-        let plan = match draft {
-            Some(rules) => {
+        let plan = match tested {
+            Tested::Followed => settings.plan(instrument),
+            Tested::BuiltIn => Plan::from(&settings.strategy),
+            Tested::Own(rules) => {
                 rules.validate()?;
                 Plan::from(rules)
             }
-            None => settings.plan(instrument),
         };
         plan.fits(timeframe, instrument.class)?;
-        let series = self.series(&settings, instrument, timeframe)?;
+        let series = self.series_or_download(&settings, instrument, timeframe)?;
         let warm_up = plan.warm_up();
         if series.len() <= warm_up {
             return Err(DomainError::NotEnoughCandles { needed: warm_up + 1, have: series.len() }.into());
@@ -201,8 +206,8 @@ mod tests {
     #[test]
     fn a_backtest_can_be_limited_to_the_latest_candles() {
         let (desk, _) = desk(World::sample());
-        let all = desk.backtest(&symbol(), Timeframe::D1, None, None).unwrap();
-        let some = desk.backtest(&symbol(), Timeframe::D1, Some(100), None).unwrap();
+        let all = desk.backtest(&symbol(), Timeframe::D1, None, Tested::Followed).unwrap();
+        let some = desk.backtest(&symbol(), Timeframe::D1, Some(100), Tested::Followed).unwrap();
         assert!(all.report.stats.bars > some.report.stats.bars);
         assert_eq!(some.report.stats.bars, 100);
     }

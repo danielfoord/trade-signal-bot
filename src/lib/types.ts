@@ -1,6 +1,6 @@
 // The shapes the Rust commands send. Times are UTC without a zone, as "2026-01-31T14:30:00".
 
-export type Timeframe = "15min" | "1h" | "4h" | "1day" | "1week";
+export type Timeframe = "1min" | "5min" | "15min" | "30min" | "1h" | "4h" | "1day" | "1week";
 export type AssetClass = "stock" | "forex" | "commodity";
 export type Action = "BUY" | "SELL" | "HOLD";
 export type Stance = "long" | "flat" | "short";
@@ -142,6 +142,8 @@ export interface ChartView {
   /** The strategy the instrument follows, and what it does in words. */
   strategy: string;
   rule: string[];
+  /** Why the strategy can't decide on this chart, if it can't. */
+  unfit: string | null;
   lines: { name: string; values: (number | null)[] }[];
   rsi_period: number;
   rsi: (number | null)[];

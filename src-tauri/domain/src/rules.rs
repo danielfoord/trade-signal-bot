@@ -324,7 +324,7 @@ impl Rules {
         if range && (!by_the_day || bar <= 60) {
             return Ok(());
         }
-        Err(DomainError::InvalidStrategy("it follows the trading day, so it needs shorter candles: use 15m"))
+        Err(DomainError::InvalidStrategy("it follows the trading day, so it needs shorter candles: use 15m or less"))
     }
 
     pub fn table(&self) -> Table {
@@ -625,7 +625,7 @@ mod tests {
     fn a_strategy_for_the_day_needs_short_candles() {
         let orb = &presets()[0];
         let (stock, forex) = (AssetClass::Stock, AssetClass::Forex);
-        assert!(orb.fits(Timeframe::M15, stock).is_ok());
+        assert!([Timeframe::M1, Timeframe::M5, Timeframe::M15, Timeframe::M30].iter().all(|t| orb.fits(*t, stock).is_ok()));
         assert!([Timeframe::H1, Timeframe::D1].iter().all(|t| orb.fits(*t, stock).is_err()));
         assert!(simple().fits(Timeframe::W1, stock).is_ok());
         let before = Rules { open_long: when(Close, Above, PreviousHigh), ..simple() };

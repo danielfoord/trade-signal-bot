@@ -133,6 +133,7 @@ export function fakeApi(now = Date.now()): Api {
       candles,
       strategy: followed(symbol),
       rule: described(followed(symbol)),
+      unfit: null,
       lines: [{ name: "SMA(20)", values: mean(20) }, { name: "SMA(50)", values: mean(50) }],
       rsi_period: 14,
       rsi: candles.map((_, i) => 50 + 18 * Math.sin(i / 9)),
@@ -142,9 +143,9 @@ export function fakeApi(now = Date.now()): Api {
       backtest: stats,
       sample: true,
     }),
-    backtest: async (symbol, _timeframe, _last, rules) => ({
-      strategy: rules?.name ?? followed(symbol),
-      rule: described(rules?.name ?? followed(symbol)),
+    backtest: async (_symbol, _timeframe, _last, rules) => ({
+      strategy: rules?.name ?? BUILT_IN,
+      rule: described(rules?.name ?? BUILT_IN),
       stats,
       trades: [
         {
@@ -172,7 +173,7 @@ export function fakeApi(now = Date.now()): Api {
       rows: [{ signal: signal("AAPL"), after_pct: 1.4 }],
     }),
     ask: async (_symbol, _timeframe, _history, question, onReply) => {
-      const reply = `Sample answer to “${question}”. The recent low is marked.`;
+      const reply = `Sample answer to “${question}”. The **recent low** is marked.\n\n- Support: \`187\`\n- Resistance: \`240\`, from ~238 to ~241`;
       for (const space of reply.matchAll(/ /g)) {
         onReply(reply.slice(0, space.index));
         await new Promise((next) => setTimeout(next, 20));

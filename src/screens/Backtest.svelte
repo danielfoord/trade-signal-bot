@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Equity from "../components/Equity.svelte";
+  import StrategyOptions from "../components/StrategyOptions.svelte";
   import type { Desk } from "../lib/desk.svelte";
-  import { isoDay, percent, price, timeframeName } from "../lib/format";
+  import { isoDay, minutesOf, percent, price, timeframeName, timeframes } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
@@ -15,9 +16,9 @@
   /** What the figures on the screen are for: the choices above may have changed since. */
   let ran = $state("");
   const stats = $derived(result?.stats);
-  /** Empty is the one the instrument follows. */
-  let chosen = $state("");
-  const followed = $derived(desk.settings?.instruments.find((i) => i.symbol === symbol)?.strategy ?? "Built-in trend rule");
+  const followed = () => desk.settings?.instruments.find((i) => i.symbol === symbol)?.strategy ?? "";
+  /** The strategy's name. Empty is the built-in rule. */
+  let chosen = $state(followed());
   const rows = $derived(
     stats
       ? [
@@ -40,10 +41,29 @@
       result = null;
       ran = "";
       const what = `${symbol} ${timeframeName(timeframe)}`;
-      const rules = $state.snapshot(desk.settings?.strategies.find((s) => s.name === chosen)) ?? null;
+      const rules = $state.snapshot(desk.strategy(chosen)) as T.Rules | null;
       result = await desk.api.backtest(symbol, timeframe, last || null, rules);
       ran = `${what} · ${result.stats.bars} bars · run at ${new Date().toLocaleTimeString("en-GB")}`;
     });
+
+  /** After another choice, which has to reach the variables first. */
+  async function again() {
+    await tick();
+    await run();
+  }
+
+  async function another() {
+    await tick();
+    // One that trades within the day can't be judged on longer candles.
+    if (desk.strategy(chosen)?.day_trade && minutesOf(timeframe) > 30) timeframe = "15min";
+    await run();
+  }
+
+  async function elsewhere() {
+    await tick();
+    chosen = followed();
+    await another();
+  }
 
   onMount(() => void run());
 </script>
@@ -51,21 +71,20 @@
 <div class="centre">
   <div class="controls">
     <label class="cap">Instrument
-      <select bind:value={symbol}>{#each desk.rows as row (row.symbol)}<option>{row.symbol}</option>{/each}</select>
+      <select bind:value={symbol} disabled={desk.busy !== ""} onchange={elsewhere}>{#each desk.rows as row (row.symbol)}<option>{row.symbol}</option>{/each}</select>
     </label>
     <label class="cap">Strategy
-      <select class="strategy" bind:value={chosen}>
-        <option value="">{followed}</option>
-        {#each desk.settings?.strategies ?? [] as s (s.name)}{#if s.name !== followed}<option>{s.name}</option>{/if}{/each}
+      <select class="strategy" bind:value={chosen} disabled={desk.busy !== ""} onchange={another}>
+        <StrategyOptions {desk} />
       </select>
     </label>
     <label class="cap">Timeframe
-      <select bind:value={timeframe}>
-        {#each ["15min", "1h", "4h", "1day", "1week"] as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}
+      <select bind:value={timeframe} disabled={desk.busy !== ""} onchange={again}>
+        {#each timeframes as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}
       </select>
     </label>
     <label class="cap">Period
-      <select bind:value={last}>
+      <select bind:value={last} disabled={desk.busy !== ""} onchange={again}>
         <option value={0}>All history</option>
         <option value={750}>Last 750 bars</option>
         <option value={250}>Last 250 bars</option>

@@ -8,7 +8,7 @@
     LineStyle,
     type UTCTimestamp,
   } from "lightweight-charts";
-  import { utc } from "../lib/format";
+  import { minutesOf, utc } from "../lib/format";
   import { lineColour, overlays } from "../lib/overlays";
   import type { ChartView, Drawing } from "../lib/types";
 
@@ -32,7 +32,7 @@
           panes: { separatorColor: colour("--line"), separatorHoverColor: colour("--raised") },
         },
         grid: { vertLines: { color: colour("--line") }, horzLines: { color: colour("--line") } },
-        timeScale: { timeVisible: view.timeframe.endsWith("h") || view.timeframe === "15min", borderColor: colour("--line"), rightOffset: 4 },
+        timeScale: { timeVisible: minutesOf(view.timeframe) < 1440, borderColor: colour("--line"), rightOffset: 4 },
         rightPriceScale: { borderColor: colour("--line") },
       });
       const precision = (view.candles.at(-1)?.close ?? 100) < 10 ? 5 : 2;

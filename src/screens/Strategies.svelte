@@ -1,12 +1,10 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import OperandField from "../components/OperandField.svelte";
   import type { Desk } from "../lib/desk.svelte";
-  import { percent, timeframeName } from "../lib/format";
+  import { minutesOf, percent, timeframeName, timeframes } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
-  let presets = $state.raw<T.Rules[]>([]);
   let wish = $state("");
   // svelte-ignore state_referenced_locally
   let symbol = $state(desk.symbol);
@@ -43,17 +41,11 @@
       : [],
   );
 
-  onMount(() =>
-    void desk.attempt("Loading", async () => {
-      presets = await desk.api.presets();
-    }),
-  );
-
   function edit(rules: T.Rules, name: string) {
     desk.editing = { rules: structuredClone($state.snapshot(rules)) as T.Rules, saved: name, notes: "" };
     stats = null;
     tested = done = "";
-    if (rules.day_trade) timeframe = "15min";
+    if (rules.day_trade && minutesOf(timeframe) > 30) timeframe = "15min";
   }
 
   /** Opens one from the list, to be tested on something it is made for. */
@@ -113,7 +105,7 @@
     <p class="muted empty">None yet. Describe one to Claude, or start from one below.</p>
   {/each}
   <div class="ph start"><h2>Start from</h2></div>
-  {#each presets as p (p.name)}
+  {#each desk.presets as p (p.name)}
     <button class="row quiet" disabled={busy} onclick={() => pick(p, "")}><span class="name">{p.name}</span></button>
   {/each}
 </aside>
@@ -170,7 +162,7 @@
     <div class="box">
       <div class="pick">
         <select aria-label="Instrument" bind:value={symbol}>{#each desk.rows as row (row.symbol)}<option>{row.symbol}</option>{/each}</select>
-        <select aria-label="Timeframe" bind:value={timeframe}>{#each ["15min", "1h", "4h", "1day", "1week"] as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}</select>
+        <select aria-label="Timeframe" bind:value={timeframe}>{#each timeframes as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}</select>
         <button disabled={busy} onclick={test}>Backtest</button>
       </div>
       <p class="mono" aria-live="polite">{tested}</p>

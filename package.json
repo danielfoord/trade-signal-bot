@@ -20,7 +20,8 @@
     "@fontsource/space-grotesk": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "lightweight-charts": "^5.4.0"
+    "lightweight-charts": "^5.4.0",
+    "marked": "^18.4.4"
   },
   "devDependencies": {
     "@sveltejs/ts-content-mapper": "^0.2.2",

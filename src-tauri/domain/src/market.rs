@@ -89,8 +89,14 @@ pub struct Instrument {
 /// The length of a candle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Timeframe {
+    #[serde(rename = "1min")]
+    M1,
+    #[serde(rename = "5min")]
+    M5,
     #[serde(rename = "15min")]
     M15,
+    #[serde(rename = "30min")]
+    M30,
     #[serde(rename = "1h")]
     H1,
     #[serde(rename = "4h")]
@@ -102,11 +108,14 @@ pub enum Timeframe {
 }
 
 impl Timeframe {
-    pub const ALL: [Self; 5] = [Self::M15, Self::H1, Self::H4, Self::D1, Self::W1];
+    pub const ALL: [Self; 8] = [Self::M1, Self::M5, Self::M15, Self::M30, Self::H1, Self::H4, Self::D1, Self::W1];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::M1 => "1min",
+            Self::M5 => "5min",
             Self::M15 => "15min",
+            Self::M30 => "30min",
             Self::H1 => "1h",
             Self::H4 => "4h",
             Self::D1 => "1day",
@@ -120,7 +129,10 @@ impl Timeframe {
 
     pub fn duration(self) -> TimeDelta {
         match self {
+            Self::M1 => TimeDelta::minutes(1),
+            Self::M5 => TimeDelta::minutes(5),
             Self::M15 => TimeDelta::minutes(15),
+            Self::M30 => TimeDelta::minutes(30),
             Self::H1 => TimeDelta::hours(1),
             Self::H4 => TimeDelta::hours(4),
             Self::D1 => TimeDelta::days(1),

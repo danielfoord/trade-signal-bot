@@ -13,9 +13,6 @@ pub fn next_run(timeframe: Timeframe, now: NaiveDateTime) -> NaiveDateTime {
     let grace = TimeDelta::seconds(GRACE_SECONDS);
     let midnight = now.date().and_time(NaiveTime::MIN);
     let step = match timeframe {
-        Timeframe::M15 => 15 * 60,
-        Timeframe::H1 => 60 * 60,
-        Timeframe::H4 => 4 * 60 * 60,
         Timeframe::D1 | Timeframe::W1 => {
             let mut at = midnight + TimeDelta::hours(DAILY_HOUR.into()) + grace;
             let fits = |at: NaiveDateTime| {
@@ -26,6 +23,7 @@ pub fn next_run(timeframe: Timeframe, now: NaiveDateTime) -> NaiveDateTime {
             }
             return at;
         }
+        within_a_day => within_a_day.duration().num_seconds(),
     };
     let since = i64::from(now.num_seconds_from_midnight()) - GRACE_SECONDS;
     midnight + TimeDelta::seconds((since.div_euclid(step) + 1) * step) + grace
@@ -46,6 +44,14 @@ mod tests {
         assert_eq!(next_run(Timeframe::H1, at("2026-12-23 10:01:30")), at("2026-12-23 11:01:30"));
         assert_eq!(next_run(Timeframe::H4, at("2026-12-23 23:59:00")), at("2026-12-24 00:01:30"));
         assert_eq!(next_run(Timeframe::H1, at("2026-12-23 00:00:05")), at("2026-12-23 00:01:30"));
+    }
+
+    #[test]
+    fn a_minute_is_shorter_than_the_wait_for_it() {
+        // The candle that closed at 10:06 is there from 10:07:30, when the next one has closed too.
+        assert_eq!(next_run(Timeframe::M1, at("2026-12-23 10:07:00")), at("2026-12-23 10:07:30"));
+        assert_eq!(next_run(Timeframe::M1, at("2026-12-23 10:07:30")), at("2026-12-23 10:08:30"));
+        assert_eq!(next_run(Timeframe::M30, at("2026-12-23 10:07:00")), at("2026-12-23 10:31:30"));
     }
 
     #[test]

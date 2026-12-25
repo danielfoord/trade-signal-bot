@@ -50,7 +50,7 @@ target. Stop and target are percentages from the entry close; 0 is none. A side 
 target. Leave the short lists empty unless shorting is asked for or clearly fits. Operands: number (uses value), open, high, low, \
 close, and sma, ema, rsi, highest_high, lowest_low (use period, in bars). highest_high and lowest_low leave the current bar out. \
 opening_high and opening_low are the range of the first minutes of the session, with period in minutes (30 for a \
-30-minute range), and work on 15-minute candles. previous_high and previous_low are those of the whole day before, and work on \
+30-minute range), and work on candles of 15 minutes or less. previous_high and previous_low are those of the whole day before, and work on \
 candles of at most an hour. bollinger_upper and bollinger_lower use period, in bars, and value, in standard deviations. \
 day_trade true allows one trade a day, closed before the session ends. session is new_york (09:30 to 16:00 there) unless the \
 description is about london (08:00 to 16:30 there), which suits forex and commodities but not US stocks. \

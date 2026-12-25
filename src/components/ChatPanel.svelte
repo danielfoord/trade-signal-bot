@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import Markdown from "./Markdown.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { timeframeName } from "../lib/format";
 
@@ -26,11 +27,11 @@
 <div class="thread" aria-live="polite" aria-busy={desk.asking !== null} bind:this={thread}>
   {#each desk.turns as turn, i (i)}
     <p class="question">{turn.question}</p>
-    <div class="reply">{turn.reply}{#if turn.added}<div class="mono claude added">{turn.added}</div>{/if}</div>
+    <div class="reply"><Markdown text={turn.reply} open={(url) => desk.openLink(url)} />{#if turn.added}<div class="mono claude added">{turn.added}</div>{/if}</div>
   {/each}
   {#if desk.asking}
     <p class="question">{desk.asking.question}</p>
-    <div class="reply">{desk.asking.reply || "…"}</div>
+    <div class="reply"><Markdown text={desk.asking.reply || "…"} open={(url) => desk.openLink(url)} /></div>
   {/if}
 </div>
 <div class="section">
@@ -60,8 +61,8 @@
 </div>
 
 <style>
-  .thread { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; line-height: 18px; white-space: pre-wrap; }
-  .question { align-self: flex-end; max-width: 88%; margin: 0; background: var(--raised); border-radius: 4px; padding: 7px 10px; }
+  .thread { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; line-height: 18px; }
+  .question { align-self: flex-end; max-width: 88%; margin: 0; background: var(--raised); border-radius: 4px; padding: 7px 10px; white-space: pre-wrap; }
   .reply { border-left: 2px solid var(--claude); padding-left: 10px; }
   .added { font-size: 11px; margin-top: 4px; }
   .section { padding: 8px 12px; border-top: 1px solid var(--line); }

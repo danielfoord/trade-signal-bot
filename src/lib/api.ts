@@ -14,7 +14,7 @@ export interface Api {
   fetchAndAnalyse(timeframe: T.Timeframe): Promise<T.Run>;
   watchlist(): Promise<T.WatchRow[]>;
   chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;
-  /** `rules` is a strategy to try; without one it is the one the instrument follows. */
+  /** `rules` is the strategy to test; without one it is the built-in rule. Candles it lacks are downloaded. */
   backtest(symbol: string, timeframe: T.Timeframe, last: number | null, rules: T.Rules | null): Promise<T.Backtest>;
   /** Ready-made strategies to start from. */
   presets(): Promise<T.Rules[]>;
