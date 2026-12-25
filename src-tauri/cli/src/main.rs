@@ -1,8 +1,8 @@
 //! The same use cases as the window, from a terminal. Alerts only.
 
 use clap::{Parser, Subcommand};
-use signaldesk_application::{AppError, Desk, Tested, describe, ports::SignInStep};
-use signaldesk_domain::market::Symbol;
+use signaldesk_application::{AppError, Desk, Tested, describe, describe_rotation, ports::SignInStep};
+use signaldesk_domain::{market::Symbol, rotation::Entry};
 use std::{path::PathBuf, process::ExitCode};
 
 #[derive(Parser)]
@@ -29,6 +29,12 @@ enum Command {
     News { symbol: String },
     /// Backtest every instrument with the strategy it follows.
     Backtest,
+    /// What the monthly rotation holds, and what it did. Downloads what is missing (needs TWELVEDATA_API_KEY).
+    Rotation {
+        /// Use the candles that are there.
+        #[arg(long)]
+        offline: bool,
+    },
     /// Compare signals Claude agreed with and those it didn't.
     Score {
         #[arg(long, default_value_t = 10)]
@@ -109,6 +115,30 @@ fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
                         );
                     }
                     Err(e) => problems.push((i.symbol.to_string(), e)),
+                }
+            }
+            Ok(report(&problems))
+        }
+        Command::Rotation { offline } => {
+            let problems = if offline { Vec::new() } else { desk.update_rotation()?.problems };
+            let view = desk.rotation()?;
+            for r in &view.ranks {
+                let score = r.score_pct.map_or("–".into(), |s| format!("{s:.1}%"));
+                println!("{:<6} {score:>7} {}", r.symbol.to_string(), if r.held { "held" } else { "" });
+            }
+            match &view.held {
+                Some(held) => println!(
+                    "{}",
+                    describe_rotation(&Entry { month: view.month, at: Default::default(), shares: view.shares, held: held.clone() })
+                ),
+                None => println!("Candles from before {} are missing.", view.month),
+            }
+            for (name, track) in [("Backtest", &view.backtest), ("On record", &view.result)] {
+                if let Some(from) = track.from {
+                    println!(
+                        "{name} from {from}: {:.1}% a year, worst drop {:.1}%. Holding {}: {:.1}% a year, worst drop {:.1}%",
+                        track.yearly_pct, track.worst_drop_pct, view.settings.symbols[0], track.hold_yearly_pct, track.hold_worst_drop_pct
+                    );
                 }
             }
             Ok(report(&problems))

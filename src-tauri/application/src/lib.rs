@@ -7,6 +7,7 @@ mod error;
 mod news;
 pub mod ports;
 mod reports;
+mod rotation;
 mod setup;
 mod strategies;
 mod views;
@@ -19,11 +20,12 @@ pub use chat::{ChatAnswer, ChatTurn};
 pub use error::{AppError, PortError};
 pub use news::{Agenda, Blackout};
 pub use reports::Tested;
+pub use rotation::{Change, RotationUpdate, RotationView, describe_rotation};
 pub use views::{BacktestView, ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{
-    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, SampleData, Scripts, Secrets,
-    SentimentStore, SettingsStore, Webhook,
+    Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, RotationJournal, SampleData, Scripts,
+    Secrets, SentimentStore, SettingsStore, Webhook,
 };
 
 /// Everything the use cases work with.
@@ -43,4 +45,7 @@ pub struct Desk {
     pub calendar_store: Box<dyn CalendarStore>,
     pub exporter: Box<dyn Exporter>,
     pub scripts: Box<dyn Scripts>,
+    /// Daily candles of the rotation's funds. They go back further than the watchlist's, so they are kept apart.
+    pub rotation_candles: Box<dyn CandleStore>,
+    pub rotation_journal: Box<dyn RotationJournal>,
 }

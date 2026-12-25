@@ -4,7 +4,7 @@ import type { Api } from "./api";
 import { minutesOf } from "./format";
 import type * as T from "./types";
 
-export type Screen = "terminal" | "strategies" | "backtest" | "scorecard" | "settings";
+export type Screen = "terminal" | "strategies" | "rotation" | "backtest" | "scorecard" | "settings";
 export type Tab = "signal" | "news" | "chat";
 export interface Turn extends T.ChatTurn {
   /** What the answer added to the chart. */

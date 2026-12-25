@@ -69,6 +69,53 @@ export interface Draft {
   notes: string;
 }
 
+export interface RotationSettings {
+  on: boolean;
+  hold: number;
+  cost_bps: number;
+  /** The first is also what it is compared with. */
+  symbols: string[];
+}
+
+/** How the rotation went, against holding its first fund. */
+export interface Track {
+  from: string | null;
+  total_pct: number;
+  yearly_pct: number;
+  worst_drop_pct: number;
+  hold_total_pct: number;
+  hold_yearly_pct: number;
+  hold_worst_drop_pct: number;
+  months: { month: string; held: string[]; shares: number; return_pct: number }[];
+  curve: Backtest["curve"];
+}
+
+export interface Rotation {
+  settings: RotationSettings;
+  sample: boolean;
+  month: string;
+  /** Null while candles from before the month are missing. */
+  held: string[] | null;
+  shares: number;
+  recorded: string | null;
+  changes: { symbol: string; move: "buy" | "keep" | "sell" }[];
+  ranks: { symbol: string; score_pct: number | null; rising: boolean; held: boolean }[];
+  /** What it would hold if a month began now. */
+  ahead: string[];
+  last_candle: string | null;
+  /** Funds with candles missing. */
+  behind: string[];
+  backtest: Track;
+  /** What came of the record. */
+  result: Track;
+}
+
+export interface RotationUpdate {
+  left: string[];
+  downloaded: number;
+  problems: Run["problems"];
+}
+
 export interface Settings {
   model: string;
   timeframe: Timeframe;
@@ -79,6 +126,7 @@ export interface Settings {
   news_guard: { enabled: boolean; minutes_before: number; minutes_after: number; impacts: Impact[] };
   news_in_review: boolean;
   strategy: { fast: number; slow: number; rsi_period: number; rsi_max_long: number; rsi_min_short: number };
+  rotation: RotationSettings;
   strategies: Rules[];
   instruments: Instrument[];
 }

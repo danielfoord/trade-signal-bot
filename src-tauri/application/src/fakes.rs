@@ -7,6 +7,7 @@ use signaldesk_domain::{
     code::{Fault, Run},
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::{Confidence, Review, Verdict},
+    rotation::Entry,
     rules::{Comparison, Condition, Operand, Rules},
     sentiment::{Mood, Sentiment},
     session::Session,
@@ -35,6 +36,11 @@ struct State {
     draft: Rules,
     /// What Claude was last asked to change.
     changed: Option<Rules>,
+    rotation_candles: HashMap<Symbol, Series>,
+    rotation: Vec<Entry>,
+    /// Downloads that are let through before the plan's limit is reached.
+    downloads: usize,
+    later: TimeDelta,
     fail_fetch: Option<String>,
     fail_webhook: bool,
     events: Vec<Event>,
@@ -63,6 +69,10 @@ impl Default for State {
             drawings: Vec::new(),
             draft: Rules::default(),
             changed: None,
+            rotation_candles: HashMap::new(),
+            rotation: Vec::new(),
+            downloads: usize::MAX,
+            later: TimeDelta::zero(),
             fail_fetch: None,
             fail_webhook: false,
             events: Vec::new(),
@@ -166,13 +176,28 @@ impl World {
     pub fn put_settings(&self, settings: Settings) {
         self.0.lock().unwrap().settings = settings;
     }
+    /// Lets so many more downloads through.
+    pub fn allow_downloads(&self, count: usize) {
+        self.0.lock().unwrap().downloads = count;
+    }
+    pub fn wait(&self, days: i64) {
+        self.0.lock().unwrap().later += TimeDelta::days(days);
+    }
+    pub fn rotation_record(&self) -> Vec<Entry> {
+        self.0.lock().unwrap().rotation.clone()
+    }
     pub fn fail_fetch(&self, symbol: &str) {
         self.0.lock().unwrap().fail_fetch = Some(symbol.into());
     }
     /// A dollar event so many minutes from now. Forgets the stored calendar so that it is seen.
     pub fn add_event(&self, impact: Impact, minutes: i64) {
         let mut state = self.0.lock().unwrap();
-        state.events.push(Event { title: "CPI".into(), currency: "USD".into(), impact, time: Later.now() + TimeDelta::minutes(minutes) });
+        state.events.push(Event {
+            title: "CPI".into(),
+            currency: "USD".into(),
+            impact,
+            time: start() + TimeDelta::days(5000) + TimeDelta::minutes(minutes),
+        });
         state.calendar = None;
     }
     pub fn clear_events(&self) {
@@ -259,9 +284,16 @@ impl Account for World {
 }
 
 impl MarketData for World {
-    fn fetch(&self, _: &str, instrument: &Instrument, _: Timeframe, _: usize) -> Result<Vec<Candle>, PortError> {
+    fn fetch(&self, _: &str, instrument: &Instrument, _: Timeframe, count: usize) -> Result<Vec<Candle>, PortError> {
         if self.0.lock().unwrap().fail_fetch.as_deref() == Some(instrument.symbol.as_str()) {
             return Err(PortError("no such symbol".into()));
+        }
+        {
+            let mut state = self.0.lock().unwrap();
+            state.downloads = state.downloads.checked_sub(1).ok_or(PortError("out of credits".into()))?;
+        }
+        if count == 5000 {
+            return Ok(fund(&instrument.symbol, self.now()));
         }
         Ok(turning().candles().to_vec())
     }
@@ -395,11 +427,49 @@ impl CalendarStore for World {
     }
 }
 
-struct Later;
-impl Clock for Later {
+impl Clock for World {
     fn now(&self) -> NaiveDateTime {
-        start() + TimeDelta::days(5000)
+        start() + TimeDelta::days(5000) + self.0.lock().unwrap().later
     }
+}
+
+/// The rotation's candles are kept apart from the watchlist's.
+struct Funds(World);
+
+impl CandleStore for Funds {
+    fn load(&self, symbol: &Symbol, _: Timeframe) -> Result<Series, PortError> {
+        Ok(self.0.0.lock().unwrap().rotation_candles.get(symbol).cloned().unwrap_or_default())
+    }
+    fn save(&self, symbol: &Symbol, _: Timeframe, series: &Series) -> Result<(), PortError> {
+        self.0.0.lock().unwrap().rotation_candles.insert(symbol.clone(), series.clone());
+        Ok(())
+    }
+}
+
+impl RotationJournal for World {
+    fn read(&self) -> Result<Vec<Entry>, PortError> {
+        Ok(self.0.lock().unwrap().rotation.clone())
+    }
+    fn append(&self, entry: &Entry) -> Result<(), PortError> {
+        self.0.lock().unwrap().rotation.push(entry.clone());
+        Ok(())
+    }
+}
+
+/// Five years up to yesterday. SPY, QQQ and GLD rise, GLD the most; the rest fall.
+fn fund(symbol: &Symbol, now: NaiveDateTime) -> Vec<Candle> {
+    let daily: f64 = match symbol.as_str() {
+        "GLD" => 1.0008,
+        "QQQ" => 1.0006,
+        "SPY" => 1.0004,
+        _ => 0.9998,
+    };
+    (0..1800)
+        .map(|i| {
+            let (open, close) = (100.0 * daily.powi(i), 100.0 * daily.powi(i + 1));
+            Candle::new(now - TimeDelta::days(i64::from(1800 - i)), open, open.max(close), open.min(close), close).unwrap()
+        })
+        .collect()
 }
 
 pub fn desk(world: World) -> (Desk, World) {
@@ -413,12 +483,14 @@ pub fn desk(world: World) -> (Desk, World) {
         claude: Box::new(world.clone()),
         webhook: Box::new(world.clone()),
         sample: Box::new(world.clone()),
-        clock: Box::new(Later),
+        clock: Box::new(world.clone()),
         sentiments: Box::new(world.clone()),
         calendar_feed: Box::new(world.clone()),
         calendar_store: Box::new(world.clone()),
         exporter: Box::new(world.clone()),
         scripts: Box::new(world.clone()),
+        rotation_candles: Box::new(Funds(world.clone())),
+        rotation_journal: Box::new(world.clone()),
     };
     (desk, world)
 }

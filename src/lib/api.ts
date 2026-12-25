@@ -26,6 +26,11 @@ export interface Api {
   draftStrategy(wish: string, current: T.Rules | null): Promise<T.Draft>;
   /** Writes an indicator for MetaTrader 5 and gives the file. */
   exportMql5(rules: T.Rules): Promise<string>;
+  rotation(): Promise<T.Rotation>;
+  /** Downloads the funds' candles that are behind, and puts the month on record if rotation is on. */
+  updateRotation(): Promise<T.RotationUpdate>;
+  /** After the schedule has put a month on record. */
+  onRotationRecorded(then: () => void): Promise<() => void>;
   scorecard(horizon: number): Promise<T.Scorecard>;
   /** `onReply` gets the reply so far each time there is more of it. */
   ask(symbol: string, timeframe: T.Timeframe, history: T.ChatTurn[], question: string, onReply: (reply: string) => void): Promise<T.ChatAnswer>;

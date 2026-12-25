@@ -3,7 +3,8 @@
 use crate::App;
 use chrono::{NaiveDateTime, Utc};
 use signaldesk_application::{
-    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, Tested, WatchRow,
+    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RotationUpdate, RotationView, RunReport, ScorecardView, Tested,
+    WatchRow,
     ports::{Draft, Secret, SignInStep},
 };
 use signaldesk_domain::{
@@ -178,6 +179,36 @@ pub async fn draft_strategy(state: State<'_, App>, wish: String, current: Option
 #[tauri::command]
 pub async fn export_mql5(state: State<'_, App>, rules: Rules) -> Result<PathBuf, Failure> {
     work(&state, move |d| d.export_mql5(&rules)).await
+}
+
+#[tauri::command]
+pub async fn rotation(state: State<'_, App>) -> Result<RotationView, Failure> {
+    work(&state, |d| d.rotation()).await
+}
+
+#[derive(serde::Serialize)]
+pub struct Updated {
+    /// Funds whose candles are still behind.
+    left: Vec<Symbol>,
+    downloaded: usize,
+    problems: Vec<Problem>,
+}
+
+/// Downloads what the rotation lacks. Also used by the schedule.
+pub(crate) fn rotate(app: &App) -> Result<RotationUpdate, AppError> {
+    let _one = app.analysing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    app.desk.update_rotation()
+}
+
+#[tauri::command]
+pub async fn update_rotation(state: State<'_, App>) -> Result<Updated, Failure> {
+    let app = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let update = rotate(&app).map_err(|e| e.to_string())?;
+        Ok(Updated { left: update.left, downloaded: update.downloaded, problems: problems(update.problems).collect() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
