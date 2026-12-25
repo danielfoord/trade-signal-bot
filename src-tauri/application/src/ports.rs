@@ -116,7 +116,8 @@ pub trait Claude: Send + Sync {
     fn review(&self, credential: &Credential, model: &str, snapshot: &Snapshot) -> Result<Review, PortError>;
     /// Searches public and trading news and says how it leans. Links must be ones the search returned.
     fn sentiment(&self, credential: &Credential, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError>;
-    /// A question about the chart. `history` is what was said before, oldest first.
+    /// A question about the chart. `history` is what was said before, oldest first. `on_reply` gets the reply so far
+    /// each time there is more of it.
     fn ask(
         &self,
         credential: &Credential,
@@ -124,6 +125,7 @@ pub trait Claude: Send + Sync {
         chart: &Snapshot,
         history: &[ChatTurn],
         question: &str,
+        on_reply: &mut dyn FnMut(&str),
     ) -> Result<Answer, PortError>;
 }
 

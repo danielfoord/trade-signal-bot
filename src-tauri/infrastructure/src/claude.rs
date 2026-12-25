@@ -2,6 +2,7 @@
 
 use crate::http::{client, failed};
 use chrono::NaiveDateTime;
+use reqwest::blocking::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use signaldesk_application::{
@@ -14,7 +15,10 @@ use signaldesk_domain::{
     review::{Confidence, Review},
     sentiment::{Driver, Mood, Sentiment},
 };
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    io::{BufRead, BufReader, Read},
+};
 
 const REVIEW: &str = "You review signals from a rule-based trading system. The message states the candle length; judge price moves on that timeframe. \
 Use only the data in the message; you have no news or live prices. Do not invent figures or events. \
@@ -64,16 +68,68 @@ fn text_of(body: &Value) -> Result<&str, PortError> {
 impl Anthropic {
     /// One request whose answer has to fit `schema`.
     fn ask_for(&self, credential: &Credential, model: &str, system: &str, messages: Value, schema: Value) -> Result<String, PortError> {
-        let body = json!({
-            "model": model,
-            "max_tokens": 8000,
-            "system": system,
-            "messages": messages,
-            "output_config": {"format": {"type": "json_schema", "schema": schema}}
-        });
-        let body = self.send(credential, &body)?;
+        let body = self.send(credential, &fitting(model, system, messages, schema))?;
         text_of(&body).map(str::to_owned)
     }
+}
+
+/// A request whose answer has to fit `schema`.
+fn fitting(model: &str, system: &str, messages: Value, schema: Value) -> Value {
+    json!({
+        "model": model,
+        "max_tokens": 8000,
+        "system": system,
+        "messages": messages,
+        "output_config": {"format": {"type": "json_schema", "schema": schema}}
+    })
+}
+
+/// Reads a streamed answer to its end, giving `on_text` all the text so far each time there is more.
+fn read_stream(stream: impl Read, mut on_text: impl FnMut(&str)) -> Result<String, PortError> {
+    let mut text = String::new();
+    let mut stop = Value::Null;
+    for line in BufReader::new(stream).lines() {
+        let line = line.map_err(|e| PortError(format!("Claude's answer broke off: {e}")))?;
+        // The other lines name the event, which its data does too.
+        let Some(data) = line.strip_prefix("data:") else { continue };
+        let event: Value = serde_json::from_str(data).map_err(|e| PortError(format!("Claude's answer can't be read: {e}")))?;
+        match event["type"].as_str() {
+            Some("content_block_delta") => {
+                if let Some(more) = event["delta"]["text"].as_str() {
+                    text.push_str(more);
+                    on_text(&text);
+                }
+            }
+            Some("message_delta") => stop = event["delta"]["stop_reason"].clone(),
+            Some("message_stop") => {
+                let whole = json!({"stop_reason": stop, "content": [{"type": "text", "text": text}]});
+                return text_of(&whole).map(str::to_owned);
+            }
+            Some("error") => return Err(PortError(format!("Claude: {}", event["error"]["message"].as_str().unwrap_or("unknown error")))),
+            _ => {}
+        }
+    }
+    Err(PortError("Claude's answer broke off".into()))
+}
+
+/// As much of the `answer` field as has arrived, from JSON that isn't finished and starts with it.
+fn answer_so_far(json: &str) -> Option<String> {
+    let rest = json.trim_start().strip_prefix('{')?.trim_start().strip_prefix("\"answer\"")?;
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let mut escaped = false;
+    let end = rest.find(|c| {
+        let closes = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        closes
+    });
+    let rest = &rest[..end.unwrap_or(rest.len())];
+    // The end can be half an escape. The longest is a pair such as \ud83d\ude00.
+    rest.char_indices()
+        .map(|(at, _)| at)
+        .chain([rest.len()])
+        .rev()
+        .take(12)
+        .find_map(|at| serde_json::from_str(&format!("\"{}\"", &rest[..at])).ok())
 }
 
 /// The addresses the search actually returned, so that no other link can be shown.
@@ -113,6 +169,11 @@ fn report(content: &[Value]) -> Result<Report, PortError> {
 
 impl Anthropic {
     fn send(&self, credential: &Credential, body: &Value) -> Result<Value, PortError> {
+        self.post(credential, body)?.json().map_err(|e| failed("Claude", e))
+    }
+
+    /// Sends a request and gives the answer as it comes in, once Claude has accepted it.
+    fn post(&self, credential: &Credential, body: &Value) -> Result<Response, PortError> {
         let request = client(180)?.post(format!("{}/v1/messages", self.base));
         let request = match credential {
             Credential::ApiKey(key) => request.header("x-api-key", key),
@@ -121,11 +182,11 @@ impl Anthropic {
         };
         let response = request.header("anthropic-version", "2026-10-21").json(body).send().map_err(|e| failed("Claude", e))?;
         let status = response.status();
-        let body: Value = response.json().map_err(|e| failed("Claude", e))?;
         if !status.is_success() {
+            let body: Value = response.json().map_err(|e| failed("Claude", e))?;
             return Err(PortError(format!("Claude {status}: {}", body["error"]["message"].as_str().unwrap_or("unknown error"))));
         }
-        Ok(body)
+        Ok(response)
     }
 }
 
@@ -225,6 +286,7 @@ impl Claude for Anthropic {
         chart: &Snapshot,
         history: &[ChatTurn],
         question: &str,
+        on_reply: &mut dyn FnMut(&str),
     ) -> Result<Answer, PortError> {
         let drawing = object(json!({
             "kind": {"type": "string", "enum": ["level", "zone", "trendline", "marker"]},
@@ -234,7 +296,9 @@ impl Claude for Anthropic {
             "time": {"type": "string"},
             "time_to": {"type": "string"}
         }));
-        let schema = object(json!({"reply": {"type": "string"}, "drawings": {"type": "array", "items": drawing}}));
+        // Claude writes the fields in this order, and the words have to come first to be shown while the rest is written.
+        // serde_json sorts the names, so the one for the words has to sort first too.
+        let schema = object(json!({"answer": {"type": "string"}, "drawings": {"type": "array", "items": drawing}}));
         let data = serde_json::to_string(chart).map_err(|e| PortError(e.to_string()))?;
         let mut messages = vec![
             json!({"role": "user", "content": format!("Chart data:\n{data}")}),
@@ -245,14 +309,22 @@ impl Claude for Anthropic {
             messages.push(json!({"role": "assistant", "content": turn.reply}));
         }
         messages.push(json!({"role": "user", "content": question}));
-        let text = self.ask_for(credential, model, CHART, Value::Array(messages), schema)?;
+        let mut body = fitting(model, CHART, Value::Array(messages), schema);
+        body["stream"] = true.into();
+        let mut shown = String::new();
+        let text = read_stream(self.post(credential, &body)?, |json| {
+            if let Some(reply) = answer_so_far(json).filter(|reply| *reply != shown) {
+                on_reply(&reply);
+                shown = reply;
+            }
+        })?;
         #[derive(Deserialize)]
         struct Said {
-            reply: String,
+            answer: String,
             drawings: Vec<Drawn>,
         }
         let said: Said = serde_json::from_str(&text).map_err(|e| PortError(format!("Claude's answer can't be read: {e}")))?;
-        Ok(Answer { reply: said.reply, drawings: said.drawings.into_iter().filter_map(request).collect() })
+        Ok(Answer { reply: said.answer, drawings: said.drawings.into_iter().filter_map(request).collect() })
     }
 }
 
@@ -283,6 +355,17 @@ mod tests {
 
     fn answered(text: &str) -> String {
         json!({"stop_reason": "end_turn", "content": [{"type": "thinking"}, {"type": "text", "text": text}]}).to_string()
+    }
+
+    /// The events of a streamed answer that comes in these pieces.
+    fn streamed(pieces: &[&str], stop_reason: &str) -> String {
+        let mut events = vec![json!({"type": "message_start", "message": {}}), json!({"type": "ping"})];
+        events.push(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "s"}}));
+        events
+            .extend(pieces.iter().map(|p| json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": p}})));
+        events.push(json!({"type": "message_delta", "delta": {"stop_reason": stop_reason}}));
+        events.push(json!({"type": "message_stop"}));
+        events.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap())).collect()
     }
 
     #[test]
@@ -319,12 +402,38 @@ mod tests {
             line("marker", "yesterday"),
             line("circle", ""),
         ];
-        let text = json!({"reply": "ok", "drawings": drawings}).to_string();
-        let (base, served) = server::once(200, &answered(&text));
+        let text = json!({"answer": "ok", "drawings": drawings}).to_string();
+        let (base, served) = server::once(200, &streamed(&[&text], "end_turn"));
         let history = [ChatTurn { question: "earlier?".into(), reply: "yes".into() }];
-        let answer = Anthropic { base }.ask(&Credential::ApiKey("sk".into()), "m", &snapshot(), &history, "now?").unwrap();
+        let answer = Anthropic { base }.ask(&Credential::ApiKey("sk".into()), "m", &snapshot(), &history, "now?", &mut |_| {}).unwrap();
         assert_eq!((answer.reply.as_str(), answer.drawings.len()), ("ok", 4));
         assert!(served.join().unwrap().contains("earlier?"));
+    }
+
+    #[test]
+    fn a_reply_is_given_while_it_is_written() {
+        let pieces = [r#"{"ans"#, r#"wer": "It \"#, r#"n"#, r#"rose \ud83d"#, r#"\ude00", "draw"#, r#"ings": []}"#];
+        let (base, served) = server::once(200, &streamed(&pieces, "end_turn"));
+        let mut heard = Vec::new();
+        let token = Credential::SignIn("tok".into());
+        let answer = Anthropic { base }.ask(&token, "m", &snapshot(), &[], "q", &mut |r| heard.push(r.to_owned())).unwrap();
+        assert_eq!(heard, ["It ", "It \n", "It \nrose ", "It \nrose 😀"]);
+        assert_eq!(answer.reply, "It \nrose 😀");
+        let asked = served.join().unwrap();
+        assert!(asked.contains(r#""stream":true"#) && asked.to_lowercase().contains("authorization: bearer tok"));
+        // Claude keeps to the order of the schema.
+        assert!(asked.find(r#""answer":"#).unwrap() < asked.find(r#""drawings":"#).unwrap());
+    }
+
+    #[test]
+    fn a_stream_that_fails_or_breaks_off_is_an_error() {
+        let whole = streamed(&["{}"], "end_turn");
+        assert_eq!(read_stream(whole.as_bytes(), |_| {}).unwrap(), "{}");
+        let cut = whole.split("event: message_stop").next().unwrap();
+        assert!(read_stream(cut.as_bytes(), |_| {}).unwrap_err().0.contains("broke off"));
+        assert!(read_stream(streamed(&["{"], "max_tokens").as_bytes(), |_| {}).unwrap_err().0.contains("max_tokens"));
+        let error = "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"Overloaded\"}}\n\n";
+        assert!(read_stream(error.as_bytes(), |_| {}).unwrap_err().0.contains("Overloaded"));
     }
 
     fn instrument() -> Instrument {

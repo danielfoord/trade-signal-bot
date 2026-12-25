@@ -25,7 +25,15 @@ pub struct ChatAnswer {
 }
 
 impl Desk {
-    pub fn ask(&self, symbol: &Symbol, timeframe: Timeframe, history: &[ChatTurn], question: &str) -> Result<ChatAnswer, AppError> {
+    /// `on_reply` gets the reply so far each time there is more of it. The drawings only come with the whole answer.
+    pub fn ask(
+        &self,
+        symbol: &Symbol,
+        timeframe: Timeframe,
+        history: &[ChatTurn],
+        question: &str,
+        on_reply: &mut dyn FnMut(&str),
+    ) -> Result<ChatAnswer, AppError> {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
         let series = self.series(&settings, instrument, timeframe)?;
@@ -35,7 +43,7 @@ impl Desk {
         let question: String = question.trim().chars().take(LONGEST_QUESTION).collect();
         let key = self.credential()?;
         let history = &history[history.len().saturating_sub(TURNS_KEPT)..];
-        let answer = self.claude.ask(&key, &settings.model, &chart, history, &question)?;
+        let answer = self.claude.ask(&key, &settings.model, &chart, history, &question, on_reply)?;
         let mut drawings = Vec::new();
         let mut left_out = Vec::new();
         for request in answer.drawings {
@@ -70,7 +78,9 @@ mod tests {
         let mut asked = vec![level(1e9)];
         asked.extend((0..13).map(|_| level(150.0)));
         world.will_draw(asked);
-        let answer = desk.ask(&symbol(), Timeframe::D1, &[], "  levels?  ").unwrap();
+        let mut heard = Vec::new();
+        let answer = desk.ask(&symbol(), Timeframe::D1, &[], "  levels?  ", &mut |r| heard.push(r.to_owned())).unwrap();
+        assert_eq!(heard, ["He", "Here."]);
         assert_eq!((answer.drawings.len(), answer.left_out.len()), (12, 2));
         assert_eq!(world.questions(), ["levels?"]);
     }
@@ -80,14 +90,14 @@ mod tests {
         let (desk, world) = desk(World::buying());
         desk.sign_in().unwrap();
         let turns: Vec<_> = (0..15).map(|i| ChatTurn { question: i.to_string(), reply: "r".into() }).collect();
-        desk.ask(&symbol(), Timeframe::D1, &turns, "q").unwrap();
+        desk.ask(&symbol(), Timeframe::D1, &turns, "q", &mut |_| {}).unwrap();
         assert_eq!(world.history_length(), 10);
     }
 
     #[test]
     fn a_question_needs_a_key_and_a_listed_symbol() {
         let (desk, _) = desk(World::buying());
-        assert_eq!(desk.ask(&symbol(), Timeframe::D1, &[], "q"), Err(AppError::SignedOut));
-        assert!(desk.ask(&Symbol::new("ZZZ").unwrap(), Timeframe::D1, &[], "q").is_err());
+        assert_eq!(desk.ask(&symbol(), Timeframe::D1, &[], "q", &mut |_| {}), Err(AppError::SignedOut));
+        assert!(desk.ask(&Symbol::new("ZZZ").unwrap(), Timeframe::D1, &[], "q", &mut |_| {}).is_err());
     }
 }

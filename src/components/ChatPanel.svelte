@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { timeframeName } from "../lib/format";
 
@@ -6,17 +7,30 @@
   let question = $state("");
   const suggestions = ["Mark support and resistance", "Draw the trend", "Show the demand zone"];
 
+  let thread = $state<HTMLElement>();
+  // Follows the answer as it grows, unless the reader has scrolled up.
+  $effect.pre(() => {
+    void [desk.asking?.reply, desk.turns.length];
+    if (!thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight > 40) return;
+    const following = thread;
+    void tick().then(() => (following.scrollTop = following.scrollHeight));
+  });
+
   async function send(text: string) {
     question = "";
     await desk.ask(text);
   }
 </script>
 
-<div class="thread" aria-live="polite">
+<div class="thread" aria-live="polite" aria-busy={desk.asking !== null} bind:this={thread}>
   {#each desk.turns as turn, i (i)}
     <p class="question">{turn.question}</p>
     <div class="reply">{turn.reply}{#if turn.added}<div class="mono claude added">{turn.added}</div>{/if}</div>
   {/each}
+  {#if desk.asking}
+    <p class="question">{desk.asking.question}</p>
+    <div class="reply">{desk.asking.reply || "…"}</div>
+  {/if}
 </div>
 <div class="section">
   <h2>Drawings on chart</h2>

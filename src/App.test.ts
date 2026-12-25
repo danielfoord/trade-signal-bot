@@ -62,6 +62,24 @@ describe("the window", () => {
     expect(screen.queryByRole("button", { name: /Recent low/ })).toBeNull();
   });
 
+  it("shows the reply while it is written", async () => {
+    const api = fakeApi();
+    let finish = () => {};
+    api.ask = (_symbol, _timeframe, _history, _question, onReply) => {
+      onReply("The trend");
+      return new Promise((done) => (finish = () => done({ reply: "The trend is up.", drawings: [], left_out: [] })));
+    };
+    await open(api);
+    await click("Ask Claude", "tab");
+    // The suggestions can't be used while the window is loading.
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Draw the trend" }).disabled).toBe(false));
+    await click("Draw the trend");
+    expect(await screen.findByText("The trend")).toBeTruthy();
+    finish();
+    expect(await screen.findByText("The trend is up.")).toBeTruthy();
+    expect(screen.queryByText("The trend")).toBeNull();
+  });
+
   it("backtests and scores", async () => {
     await open();
     await click("Backtest");
