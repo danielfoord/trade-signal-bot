@@ -1,0 +1,16 @@
+[package]
+name = "signaldesk-cli"
+version = "0.0.0"
+description = "Signal Desk from a terminal"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+signaldesk-domain.workspace = true
+signaldesk-application.workspace = true
+signaldesk-infrastructure.workspace = true
+clap = { version = "4", features = ["derive"] }
+
+[lints]
+workspace = true

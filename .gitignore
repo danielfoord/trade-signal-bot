@@ -1,5 +1,15 @@
+node_modules
+/dist
+/coverage
+/src-tauri/target
+# Left over from the proof of concept.
 /target
-/data
-/demo
+/src-tauri/gen/schemas
+/LICENSES.txt
+/trial.*
+/signal-desk-data
+/.devbox
+/.rustup
 *.jsonl
 .env
+*.key

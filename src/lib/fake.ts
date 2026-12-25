@@ -1,0 +1,164 @@
+// A program that isn't there, for tests and for looking at the screens in a browser. Every number is made up.
+
+import type { Api } from "./api";
+import type * as T from "./types";
+
+const DAY = 86_400_000;
+const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+
+export function fakeApi(now = Date.now()): Api {
+  const candles: T.Candle[] = Array.from({ length: 160 }, (_, i) => {
+    const at = (j: number) => 200 + 18 * Math.sin(j / 17) + 6 * Math.sin(j / 5) + j * 0.12;
+    const open = at(i - 1);
+    const close = at(i);
+    return { time: stamp(now - (160 - i) * DAY), open, high: Math.max(open, close) + 1.6, low: Math.min(open, close) - 1.6, close, volume: 4_000_000 + Math.round(3_000_000 * Math.abs(Math.sin(i / 3))) };
+  });
+  const last = candles[candles.length - 1]!;
+  const mean = (n: number) =>
+    candles.map((_, i) => (i + 1 < n ? null : candles.slice(i + 1 - n, i + 1).reduce((s, c) => s + c.close, 0) / n));
+  let settings: T.Settings = {
+    model: "claude-sonnet-5-6",
+    timeframe: "1day",
+    history: 1500,
+    auto_run: false,
+    notify: true,
+    sample_data: true,
+    news_guard: { enabled: true, minutes_before: 30, minutes_after: 30, impacts: ["high", "medium"] },
+    news_in_review: true,
+    strategy: { fast: 20, slow: 50, rsi_period: 14, rsi_max_long: 70, rsi_min_short: 30 },
+    instruments: [
+      { symbol: "AAPL", class: "stock", cost_bps: 10, financing_bps: 0 },
+      { symbol: "EUR/USD", class: "forex", cost_bps: 1.5, financing_bps: 0.8 },
+      { symbol: "XAU/USD", class: "commodity", cost_bps: 3, financing_bps: 1.5 },
+    ],
+  };
+  const secrets = new Set<T.Secret>();
+  const readings = new Map<string, T.Sentiment>();
+  const signal = (symbol: string): T.Signal => ({
+    symbol,
+    timeframe: settings.timeframe,
+    time: last.time,
+    close: last.close,
+    previous: "flat",
+    stance: "long",
+    action: "BUY",
+    vetoed: false,
+    held_for: null,
+    review: {
+      verdict: "agree",
+      confidence: "medium",
+      rationale: "Made-up review: the averages turned up together.",
+      invalidation: "A close back under the slow average.",
+      risks: ["This is sample data"],
+    },
+  });
+  const stats: T.Stats = {
+    bars: 110,
+    total_return_pct: 8.4,
+    cagr_pct: 1.7,
+    buy_hold_pct: 6.1,
+    max_drawdown_pct: -7.2,
+    sharpe: 0.9,
+    sortino: 1.2,
+    trades: 6,
+    win_rate_pct: 50,
+    profit_factor: 1.6,
+    time_in_market_pct: 58,
+  };
+  const event = (title: string, currency: string, impact: T.Impact, inHours: number): T.Window => {
+    const at = now + inHours * 3_600_000;
+    return {
+      from: stamp(at - 1_800_000),
+      to: stamp(at + 1_800_000),
+      blocks: impact !== "low",
+      event: { title, currency, impact, time: stamp(at) },
+    };
+  };
+
+  return {
+    settings: async () => structuredClone(settings),
+    saveSettings: async (next) => {
+      settings = structuredClone(next);
+    },
+    secretsSet: async () =>
+      (["anthropic_key", "twelve_data_key", "webhook_url"] as const).map((s) => [s, secrets.has(s)]),
+    setSecret: async (secret, value) => {
+      if (value.trim()) secrets.add(secret);
+      else secrets.delete(secret);
+    },
+    fetchAndAnalyse: async () => ({ report: [], problems: [] }),
+    watchlist: async () =>
+      settings.instruments.map((i, n) => ({
+        symbol: i.symbol,
+        class: i.class,
+        price: last.close,
+        change_pct: n === 1 ? -0.4 : 0.7,
+        recent: candles.slice(-30).map((c) => c.close),
+        action: n === 0 ? "BUY" : "HOLD",
+        vetoed: false,
+      })),
+    chart: async (symbol, timeframe) => ({
+      symbol,
+      timeframe,
+      candles,
+      fast: mean(20),
+      slow: mean(50),
+      rsi: candles.map((_, i) => 50 + 18 * Math.sin(i / 9)),
+      atr: 3.4,
+      marks: [{ time: candles[120]!.time, action: "BUY", close: candles[120]!.close, rsi: 55, after_pct: 2.1 }],
+      signal: signal(symbol),
+      backtest: stats,
+      sample: true,
+    }),
+    backtest: async () => ({
+      stats,
+      trades: [
+        {
+          side: "long",
+          entry_time: candles[60]!.time,
+          entry_price: candles[60]!.close,
+          exit_time: candles[90]!.time,
+          exit_price: candles[90]!.close,
+          bars: 30,
+          return_pct: 3.2,
+          open: false,
+        },
+      ],
+      curve: candles.slice(50).map((c, i) => ({ time: c.time, strategy_pct: i * 0.08, buy_hold_pct: i * 0.05, drawdown_pct: -(i % 9) / 3 })),
+    }),
+    scorecard: async (horizon) => ({
+      card: { horizon, agreed: { count: 4, mean_pct: 1.2 }, disagreed: { count: 2, mean_pct: -0.3 } },
+      conclusive: false,
+      rows: [{ signal: signal("AAPL"), after_pct: 1.4 }],
+    }),
+    ask: async (_symbol, _timeframe, _history, question) => ({
+      reply: `Sample answer to “${question}”. The recent low is marked.`,
+      drawings: [{ label: "Recent low", kind: "level", price: Math.min(...candles.slice(-30).map((c) => c.low)) }],
+      left_out: [],
+    }),
+    agenda: async () => ({
+      windows: [event("Core CPI m/m", "USD", "high", 3), event("Retail Sales", "USD", "medium", 9), event("Building Permits", "USD", "low", 15)],
+      blackout: null,
+    }),
+    sentiment: async (symbol) => {
+      const read: T.Sentiment = {
+        symbol,
+        at: stamp(now),
+        mood: "bullish",
+        confidence: "low",
+        summary: "Made-up reading of made-up news.",
+        drivers: [{ headline: "Sample headline", url: "https://example.com/story", leaning: "bullish" }],
+      };
+      readings.set(symbol, read);
+      return read;
+    },
+    lastSentiment: async (symbol) => readings.get(symbol) ?? null,
+    nextRun: async () => (settings.auto_run ? stamp(now + DAY) : null),
+    openLink: async () => {},
+    onRunFinished: async () => () => {},
+    aboutUpdates: async () => ({ version: "0.0.0", able: false, auto: true }),
+    setAutoUpdate: async () => {},
+    checkUpdate: async () => null,
+    installUpdate: async () => {},
+  };
+}

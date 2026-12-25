@@ -1,0 +1,134 @@
+//! What the use cases need from outside. `infrastructure` brings the real ones, the tests bring fakes.
+
+use crate::{ChatTurn, PortError};
+use chrono::NaiveDateTime;
+use serde::{Deserialize, Serialize};
+use signaldesk_domain::{
+    backtest::Stats,
+    calendar::{Calendar, Event},
+    drawing::Shape,
+    market::{Candle, Instrument, Series, Symbol, Timeframe},
+    review::Review,
+    sentiment::Sentiment,
+    settings::Settings,
+    signal::Signal,
+    strategy::Stance,
+};
+
+/// The things that are never written to the settings file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Secret {
+    AnthropicKey,
+    TwelveDataKey,
+    WebhookUrl,
+}
+
+impl Secret {
+    pub const ALL: [Self; 3] = [Self::AnthropicKey, Self::TwelveDataKey, Self::WebhookUrl];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::AnthropicKey => "Anthropic API key",
+            Self::TwelveDataKey => "Twelve Data API key",
+            Self::WebhookUrl => "webhook address",
+        }
+    }
+}
+
+pub trait SettingsStore: Send + Sync {
+    /// The defaults if nothing was saved yet.
+    fn load(&self) -> Result<Settings, PortError>;
+    fn save(&self, settings: &Settings) -> Result<(), PortError>;
+}
+
+pub trait CandleStore: Send + Sync {
+    /// Empty if there are none.
+    fn load(&self, symbol: &Symbol, timeframe: Timeframe) -> Result<Series, PortError>;
+    fn save(&self, symbol: &Symbol, timeframe: Timeframe, series: &Series) -> Result<(), PortError>;
+}
+
+pub trait Journal: Send + Sync {
+    fn read(&self) -> Result<Vec<Signal>, PortError>;
+    fn append(&self, signal: &Signal) -> Result<(), PortError>;
+}
+
+pub trait Secrets: Send + Sync {
+    fn get(&self, secret: Secret) -> Result<Option<String>, PortError>;
+    /// None forgets it.
+    fn set(&self, secret: Secret, value: Option<&str>) -> Result<(), PortError>;
+}
+
+pub trait MarketData: Send + Sync {
+    fn fetch(&self, key: &str, instrument: &Instrument, timeframe: Timeframe, count: usize) -> Result<Vec<Candle>, PortError>;
+}
+
+/// Everything Claude sees about a signal. All the numbers are worked out here, none by Claude.
+#[derive(Debug, Clone, Serialize)]
+pub struct Snapshot {
+    pub symbol: String,
+    pub timeframe: &'static str,
+    pub as_of: NaiveDateTime,
+    pub rule_previous: Stance,
+    pub rule_target: Stance,
+    pub close: f64,
+    pub fast_sma: Option<f64>,
+    pub slow_sma: Option<f64>,
+    pub rsi: Option<f64>,
+    pub atr_14: Option<f64>,
+    pub last_candles: Vec<Candle>,
+    pub backtest_recent: Stats,
+    /// How the news leans, if it was read.
+    pub news: Option<Sentiment>,
+    /// Scheduled news under way right now, during which nothing new should be opened.
+    pub blackout: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawingRequest {
+    pub label: String,
+    pub shape: Shape,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub reply: String,
+    pub drawings: Vec<DrawingRequest>,
+}
+
+pub trait Claude: Send + Sync {
+    fn review(&self, key: &str, model: &str, snapshot: &Snapshot) -> Result<Review, PortError>;
+    /// Searches public and trading news and says how it leans. Links must be ones the search returned.
+    fn sentiment(&self, key: &str, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError>;
+    /// A question about the chart. `history` is what was said before, oldest first.
+    fn ask(&self, key: &str, model: &str, chart: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError>;
+}
+
+pub trait Webhook: Send + Sync {
+    fn send(&self, url: &str, message: &str) -> Result<(), PortError>;
+}
+
+pub trait SampleData: Send + Sync {
+    /// Made-up candles that end at `now`. Not market data.
+    fn series(&self, symbol: &Symbol, timeframe: Timeframe, count: usize, now: NaiveDateTime) -> Series;
+}
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> NaiveDateTime;
+}
+
+pub trait SentimentStore: Send + Sync {
+    /// The last reading for a symbol.
+    fn load(&self, symbol: &Symbol) -> Result<Option<Sentiment>, PortError>;
+    fn save(&self, sentiment: &Sentiment) -> Result<(), PortError>;
+}
+
+pub trait CalendarFeed: Send + Sync {
+    /// This week's scheduled events.
+    fn fetch(&self) -> Result<Vec<Event>, PortError>;
+}
+
+pub trait CalendarStore: Send + Sync {
+    fn load(&self) -> Result<Option<Calendar>, PortError>;
+    fn save(&self, calendar: &Calendar) -> Result<(), PortError>;
+}

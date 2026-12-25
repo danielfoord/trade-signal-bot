@@ -1,0 +1,121 @@
+//! The same use cases as the window, from a terminal. Alerts only.
+
+use clap::{Parser, Subcommand};
+use signaldesk_application::{AppError, Desk, describe};
+use signaldesk_domain::market::Symbol;
+use std::{path::PathBuf, process::ExitCode};
+
+#[derive(Parser)]
+struct Cli {
+    /// Where settings, candles and the journal are kept.
+    #[arg(long, default_value = "signal-desk-data")]
+    folder: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Download candles (needs TWELVEDATA_API_KEY).
+    Fetch,
+    /// Signals for the latest closed candle (needs ANTHROPIC_API_KEY unless --no-claude).
+    Signal {
+        #[arg(long)]
+        no_claude: bool,
+    },
+    /// What recent news says about an instrument (needs ANTHROPIC_API_KEY).
+    News { symbol: String },
+    /// Backtest the rule on every instrument.
+    Backtest,
+    /// Compare signals Claude agreed with and those it didn't.
+    Score {
+        #[arg(long, default_value_t = 10)]
+        horizon: usize,
+    },
+}
+
+/// Prints what went wrong for single instruments; any of it makes the run fail.
+fn report(problems: &[(String, AppError)]) -> ExitCode {
+    for (symbol, e) in problems {
+        eprintln!("{symbol}: {e}");
+    }
+    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
+    match command {
+        Command::Fetch => Ok(report(&desk.refresh()?)),
+        Command::Signal { no_claude } => {
+            let done = desk.analyse(!no_claude)?;
+            for outcome in &done.outcomes {
+                let known = if outcome.known { " (already journalled)" } else { "" };
+                let waiting = match outcome.waiting.as_ref().and_then(|w| w.until) {
+                    Some(until) => format!(" (look again after {until} UTC)"),
+                    None => String::new(),
+                };
+                println!("{}{known}{waiting}\n", describe(&outcome.signal));
+            }
+            Ok(report(&done.problems))
+        }
+        Command::News { symbol } => {
+            let symbol = Symbol::new(symbol)?;
+            let agenda = desk.agenda(&symbol)?;
+            if let Some(blackout) = agenda.blackout {
+                println!("No new positions now: {}", blackout.reason);
+            }
+            let read = desk.sentiment(&symbol, false)?;
+            println!("{symbol}: {:?}, {:?} confidence\n{}", read.mood, read.confidence, read.summary);
+            for d in read.drivers {
+                println!("- {:?}: {} <{}>", d.leaning, d.headline, d.url);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Backtest => {
+            let settings = desk.settings()?;
+            println!(
+                "{:<9} {:>6} {:>9} {:>9} {:>8} {:>7} {:>7} {:>6}",
+                "symbol", "bars", "return%", "hold%", "maxDD%", "sharpe", "trades", "win%"
+            );
+            let mut problems = Vec::new();
+            for i in &settings.instruments {
+                match desk.backtest(&i.symbol, settings.timeframe, None) {
+                    Ok(r) => {
+                        let s = r.stats;
+                        println!(
+                            "{:<9} {:>6} {:>9.1} {:>9.1} {:>8.1} {:>7.2} {:>7} {:>6.0}",
+                            i.symbol.to_string(),
+                            s.bars,
+                            s.total_return_pct,
+                            s.buy_hold_pct,
+                            s.max_drawdown_pct,
+                            s.sharpe,
+                            s.trades,
+                            s.win_rate_pct
+                        );
+                    }
+                    Err(e) => problems.push((i.symbol.to_string(), e)),
+                }
+            }
+            Ok(report(&problems))
+        }
+        Command::Score { horizon } => {
+            let view = desk.scorecard(horizon)?;
+            for (label, group) in [("agreed", &view.card.agreed), ("disagreed", &view.card.disagreed)] {
+                println!("Claude {label}: {} signals, mean {}-candle return {:.2}%", group.count, view.card.horizon, group.mean_pct);
+            }
+            if !view.conclusive {
+                println!("Too few signals to draw a conclusion.");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let desk = signaldesk_infrastructure::desk(&cli.folder);
+    run(&desk, cli.command).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        ExitCode::FAILURE
+    })
+}

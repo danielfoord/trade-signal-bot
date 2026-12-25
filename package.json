@@ -1,0 +1,37 @@
+{
+  "name": "signal-desk",
+  "private": true,
+  "version": "0.0.0",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-check --tsconfig ./tsconfig.json && vite build",
+    "app": "tauri dev",
+    "bundle": "tauri build",
+    "test:unit": "vitest run --coverage && node --test \"scripts/*.test.mjs\"",
+    "test": "npm run test:unit && cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace",
+    "ci": "npm run build && npm test && cargo fmt --all --check --manifest-path src-tauri/Cargo.toml && cargo clippy --all-targets --workspace --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "lightweight-charts": "^5.4.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@testing-library/svelte": "^5.4.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

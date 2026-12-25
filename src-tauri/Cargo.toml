@@ -1,0 +1,49 @@
+[package]
+name = "signal-desk"
+version = "0.0.0"
+description = "Trade signals for stocks, forex and commodities. Alerts only."
+license = "UNLICENSED"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+name = "signal_desk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[workspace]
+members = ["domain", "application", "infrastructure", "cli"]
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signaldesk-domain = { path = "domain" }
+signaldesk-application = { path = "application" }
+signaldesk-infrastructure = { path = "infrastructure" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+signaldesk-domain.workspace = true
+signaldesk-application.workspace = true
+signaldesk-infrastructure.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
+chrono = { workspace = true, features = ["clock"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

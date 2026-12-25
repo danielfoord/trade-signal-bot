@@ -1,0 +1,63 @@
+//! What the screens show.
+
+use chrono::NaiveDateTime;
+use serde::Serialize;
+use signaldesk_domain::{
+    backtest::Stats,
+    market::{AssetClass, Candle},
+    scorecard::Scorecard,
+    signal::{Action, Signal},
+};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WatchRow {
+    pub symbol: String,
+    pub class: AssetClass,
+    pub price: Option<f64>,
+    pub change_pct: Option<f64>,
+    /// The latest closes, for the small line.
+    pub recent: Vec<f64>,
+    pub action: Option<Action>,
+    pub vetoed: bool,
+}
+
+/// Where the rule changed its mind.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mark {
+    pub time: NaiveDateTime,
+    pub action: Action,
+    pub close: f64,
+    pub rsi: Option<f64>,
+    /// In the direction of the signal, ten candles later, before costs. None while they haven't closed.
+    pub after_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChartView {
+    pub symbol: String,
+    pub timeframe: &'static str,
+    pub candles: Vec<Candle>,
+    pub fast: Vec<Option<f64>>,
+    pub slow: Vec<Option<f64>>,
+    pub rsi: Vec<Option<f64>>,
+    pub atr: Option<f64>,
+    pub marks: Vec<Mark>,
+    /// The latest signal: from the journal if it is there, else the rule's alone.
+    pub signal: Option<Signal>,
+    pub backtest: Stats,
+    pub sample: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JournalRow {
+    pub signal: Signal,
+    pub after_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ScorecardView {
+    pub card: Scorecard,
+    pub conclusive: bool,
+    /// Reviewed signals, newest first.
+    pub rows: Vec<JournalRow>,
+}

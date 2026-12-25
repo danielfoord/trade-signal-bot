@@ -1,0 +1,15 @@
+[package]
+name = "signaldesk-domain"
+version = "0.0.0"
+description = "Markets, the trading rule, backtests, signals, Claude's say and chart drawings"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# No files, no network, no clock, no window: see src/lib.rs.
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
