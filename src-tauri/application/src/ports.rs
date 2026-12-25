@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 use signaldesk_domain::{
     backtest::Stats,
     calendar::{Calendar, Event},
+    code::{Fault, Run},
     drawing::Shape,
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::Review,
     rules::Rules,
     sentiment::Sentiment,
+    session::Session,
     settings::Settings,
     signal::Signal,
     strategy::Stance,
@@ -141,8 +143,16 @@ pub trait Claude: Send + Sync {
         question: &str,
         on_reply: &mut dyn FnMut(&str),
     ) -> Result<Answer, PortError>;
-    /// Turns a description into rules. `current` is the strategy to change, if it isn't a new one. The rules may not be valid.
-    fn draft(&self, credential: &Credential, model: &str, wish: &str, current: Option<&Rules>) -> Result<Draft, PortError>;
+    /// Turns a description into conditions, or into code where they can't say it. `current` is the strategy to change, if it
+    /// isn't a new one. `wrong` is an earlier try and what was wrong with it. The rules may not be valid.
+    fn draft(
+        &self,
+        credential: &Credential,
+        model: &str,
+        wish: &str,
+        current: Option<&Rules>,
+        wrong: Option<(&Rules, &str)>,
+    ) -> Result<Draft, PortError>;
 }
 
 /// A strategy drafted from the user's words.
@@ -151,6 +161,14 @@ pub struct Draft {
     pub rules: Rules,
     /// What was chosen for the user, or can't be said in rules.
     pub notes: String,
+}
+
+/// Runs strategies that are written in code. The code sees candles that have closed and nothing else.
+pub trait Scripts: Send + Sync {
+    /// Whether it can be read at all.
+    fn check(&self, code: &str) -> Result<(), Fault>;
+    /// What it decides at each close.
+    fn run(&self, code: &str, series: &Series, timeframe: Timeframe, session: Session, can_short: bool) -> Result<Run, Fault>;
 }
 
 /// Writes strategies in the language of another program.

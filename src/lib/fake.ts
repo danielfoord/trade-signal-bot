@@ -1,5 +1,6 @@
 // A program that isn't there, for tests and for looking at the screens in a browser. Every number is made up.
 
+import glowCode from "../../src-tauri/domain/src/glow_vwap.rhai?raw";
 import type { Api } from "./api";
 import type * as T from "./types";
 
@@ -20,6 +21,25 @@ const breakout: T.Rules = {
   open_short: [{ left: { kind: "close" }, is: "below", right: { kind: "opening_low", period: 30 } }],
   close_short: [{ left: { kind: "close" }, is: "above", right: { kind: "opening_high", period: 30 } }],
 };
+
+const noConditions = { stop_pct: 0, target_pct: 0, day_trade: false, session: "new_york", open_long: [], close_long: [], open_short: [], close_short: [] } satisfies Partial<T.Rules>;
+const glow: T.Rules = { ...noConditions, name: "GlowVwap pullback", pullback: { sides: "both", bias: "block", target_r: 2 } };
+const sampleCode = (rules: T.Rules | null) =>
+  rules?.pullback
+    ? `// ${rules.name}.\n\n${glowCode.replace("{SIDES}", rules.pullback.sides).replace("{BIAS}", rules.pullback.bias).replace("{TARGET}", String(rules.pullback.target_r))}`
+    : `// ${rules?.name ?? BUILT_IN}.
+// Sample code: the real one comes from the app.
+
+const HOLD = 10; // candles
+
+fn candle() {
+    if position == LONG {
+        return if bars_held >= HOLD { FLAT } else { LONG };
+    }
+    if close > highest_high(20) && close > sma(50) { return LONG; }
+    FLAT
+}
+`;
 
 export function fakeApi(now = Date.now()): Api {
   const candles: T.Candle[] = Array.from({ length: 160 }, (_, i) => {
@@ -163,9 +183,14 @@ export function fakeApi(now = Date.now()): Api {
       ],
       curve: candles.slice(50).map((c, i) => ({ time: c.time, strategy_pct: i * 0.08, buy_hold_pct: i * 0.05, drawdown_pct: -(i % 9) / 3 })),
     }),
-    presets: async () => [structuredClone(breakout)],
+    presets: async () => [structuredClone(breakout), structuredClone(glow)],
+    strategyCode: async (rules) => ({ ...noConditions, name: rules?.name ?? BUILT_IN, session: rules?.session ?? "new_york", code: rules?.code ?? sampleCode(rules) }),
+    checkStrategy: async ({ code = "" }) => {
+      const line = code.split("\n").findIndex((text) => text.includes("oops")) + 1;
+      return line ? { line, column: 1, message: "there is nothing called oops" } : null;
+    },
     draftStrategy: async (wish, current) => ({
-      rules: { ...structuredClone(current ?? breakout), name: current?.name ?? "Sample draft", stop_pct: 3 },
+      rules: current?.code !== undefined || current?.pullback ? { ...noConditions, name: current.name, code: `// Changed for “${wish}”.\n${current.code ?? sampleCode(current)}` } : { ...structuredClone(current ?? breakout), name: current?.name ?? "Sample draft", stop_pct: 3 },
       notes: `Sample draft for “${wish}”. The 3% stop is made up.`,
     }),
     exportMql5: async (rules) => `/Downloads/${rules.name}.mq5`,

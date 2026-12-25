@@ -5,6 +5,7 @@ use crate::{
     ports::{Credential, Secret, SignInStep},
 };
 use signaldesk_domain::{
+    DomainError,
     market::{Instrument, Series, Timeframe},
     settings::Settings,
 };
@@ -16,6 +17,13 @@ impl Desk {
 
     pub fn save_settings(&self, settings: &Settings) -> Result<(), AppError> {
         settings.validate()?;
+        // Only what has changed, so that an old fault doesn't stand in the way of other settings.
+        let before = self.settings.load()?;
+        for rules in settings.strategies.iter().filter(|s| !before.strategies.contains(s)) {
+            if let Some(fault) = self.check_strategy(rules) {
+                return Err(DomainError::InvalidSettings(format!("{}: {fault}", rules.name)).into());
+            }
+        }
         Ok(self.settings.save(settings)?)
     }
 

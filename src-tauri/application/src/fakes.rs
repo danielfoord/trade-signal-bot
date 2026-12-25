@@ -4,13 +4,15 @@ use crate::{ChatTurn, Desk, PortError, ports::*};
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use signaldesk_domain::{
     calendar::{Calendar, Event, Impact},
+    code::{Fault, Run},
     market::{Candle, Instrument, Series, Symbol, Timeframe},
     review::{Confidence, Review, Verdict},
     rules::{Comparison, Condition, Operand, Rules},
     sentiment::{Mood, Sentiment},
+    session::Session,
     settings::Settings,
     signal::Signal,
-    strategy::Strategy,
+    strategy::{Stance, Strategy},
 };
 use std::{
     collections::HashMap,
@@ -31,6 +33,8 @@ struct State {
     verdict: Verdict,
     drawings: Vec<DrawingRequest>,
     draft: Rules,
+    /// What Claude was last asked to change.
+    changed: Option<Rules>,
     fail_fetch: Option<String>,
     fail_webhook: bool,
     events: Vec<Event>,
@@ -58,6 +62,7 @@ impl Default for State {
             verdict: Verdict::Agree,
             drawings: Vec::new(),
             draft: Rules::default(),
+            changed: None,
             fail_fetch: None,
             fail_webhook: false,
             events: Vec::new(),
@@ -153,6 +158,13 @@ impl World {
     }
     pub fn will_draft(&self, rules: Rules) {
         self.0.lock().unwrap().draft = rules;
+    }
+    pub fn changed(&self) -> Option<Rules> {
+        self.0.lock().unwrap().changed.clone()
+    }
+    /// As if the file had been edited by hand.
+    pub fn put_settings(&self, settings: Settings) {
+        self.0.lock().unwrap().settings = settings;
     }
     pub fn fail_fetch(&self, symbol: &str) {
         self.0.lock().unwrap().fail_fetch = Some(symbol.into());
@@ -261,6 +273,21 @@ pub fn buy_and_stop() -> Rules {
     Rules { name: "Buy and stop".into(), stop_pct: 3.0, open_long: vec![above], ..Rules::default() }
 }
 
+/// Code that says "wrong" doesn't work. Any other is long throughout.
+impl Scripts for World {
+    fn check(&self, code: &str) -> Result<(), Fault> {
+        if code.contains("wrong") { Err(Fault { line: 2, column: 1, message: "that is wrong".into() }) } else { Ok(()) }
+    }
+    fn run(&self, code: &str, series: &Series, _: Timeframe, _: Session, _: bool) -> Result<Run, Fault> {
+        self.check(code)?;
+        Ok(Run { stances: vec![Stance::Long; series.len()], warm_up: 1, ..Run::default() })
+    }
+}
+
+pub fn coded(code: &str) -> Rules {
+    Rules { name: "Coded".into(), code: Some(code.into()), ..Rules::default() }
+}
+
 impl Exporter for World {
     fn mql5(&self, rules: &Rules) -> Result<PathBuf, PortError> {
         Ok(PathBuf::from(format!("{}.mq5", rules.name)))
@@ -268,9 +295,17 @@ impl Exporter for World {
 }
 
 impl Claude for World {
-    fn draft(&self, _: &Credential, _: &str, wish: &str, _: Option<&Rules>) -> Result<Draft, PortError> {
+    fn draft(
+        &self,
+        _: &Credential,
+        _: &str,
+        wish: &str,
+        current: Option<&Rules>,
+        wrong: Option<(&Rules, &str)>,
+    ) -> Result<Draft, PortError> {
         let mut state = self.0.lock().unwrap();
-        state.questions.push(wish.into());
+        state.questions.push(wrong.map_or(wish, |(_, why)| why).into());
+        state.changed = current.cloned();
         Ok(Draft { rules: state.draft.clone(), notes: "n".into() })
     }
     fn sentiment(&self, _: &Credential, _: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
@@ -383,6 +418,7 @@ pub fn desk(world: World) -> (Desk, World) {
         calendar_feed: Box::new(world.clone()),
         calendar_store: Box::new(world.clone()),
         exporter: Box::new(world.clone()),
+        scripts: Box::new(world.clone()),
     };
     (desk, world)
 }

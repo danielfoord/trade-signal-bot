@@ -37,7 +37,10 @@ impl Desk {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
         let series = self.series(&settings, instrument, timeframe)?;
-        let mut chart = snapshot(&settings, instrument, &series, timeframe).ok_or_else(|| AppError::NoData(symbol.to_string()))?;
+        let plan = settings.plan(instrument);
+        let run = self.run_code(plan, instrument, &series, timeframe)?;
+        let mut chart =
+            snapshot(plan.after(run.as_ref()), instrument, &series, timeframe).ok_or_else(|| AppError::NoData(symbol.to_string()))?;
         chart.news = self.last_sentiment(symbol)?;
         chart.blackout = self.blackout(&settings, instrument, self.current_calendar(&settings).0.as_ref()).map(|b| b.reason);
         let question: String = question.trim().chars().take(LONGEST_QUESTION).collect();
