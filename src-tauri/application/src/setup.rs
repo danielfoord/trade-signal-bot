@@ -62,8 +62,8 @@ impl Desk {
         if series.is_empty() { Err(AppError::NoData(format!("{} at {}", instrument.symbol, timeframe.name()))) } else { Ok(series) }
     }
 
-    /// Downloads the candles of the whole watchlist. One that fails doesn't stop the others.
-    pub fn refresh(&self) -> Result<Vec<(String, AppError)>, AppError> {
+    /// Downloads the whole watchlist's candles of one length. One that fails doesn't stop the others.
+    pub fn refresh(&self, timeframe: Timeframe) -> Result<Vec<(String, AppError)>, AppError> {
         let settings = self.settings()?;
         if settings.sample_data {
             return Ok(Vec::new());
@@ -72,12 +72,12 @@ impl Desk {
         let mut problems = Vec::new();
         for instrument in &settings.instruments {
             let one = || -> Result<(), AppError> {
-                let candles = self.market.fetch(&key, instrument, settings.timeframe, settings.history)?;
-                let series = Series::new(candles).closed(settings.timeframe, self.clock.now());
+                let candles = self.market.fetch(&key, instrument, timeframe, settings.history)?;
+                let series = Series::new(candles).closed(timeframe, self.clock.now());
                 if series.is_empty() {
                     return Err(AppError::NoData(instrument.symbol.to_string()));
                 }
-                Ok(self.candles.save(&instrument.symbol, settings.timeframe, &series)?)
+                Ok(self.candles.save(&instrument.symbol, timeframe, &series)?)
             };
             if let Err(e) = one() {
                 problems.push((instrument.symbol.to_string(), e));
@@ -117,19 +117,34 @@ mod tests {
     #[test]
     fn refreshing_needs_a_key_and_carries_on_after_a_failure() {
         let (desk, world) = desk(World::default());
-        assert_eq!(desk.refresh(), Err(AppError::MissingSecret(Secret::TwelveDataKey)));
+        assert_eq!(desk.refresh(Timeframe::D1), Err(AppError::MissingSecret(Secret::TwelveDataKey)));
         desk.set_secret(Secret::TwelveDataKey, "k").unwrap();
         world.fail_fetch("MSFT");
-        let problems = desk.refresh().unwrap();
+        let problems = desk.refresh(Timeframe::D1).unwrap();
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].0, "MSFT");
         assert_eq!(world.stored(), 3);
     }
 
     #[test]
+    fn the_candles_fetched_and_analysed_are_of_the_length_asked_for() {
+        let (desk, world) = desk(World::default());
+        desk.set_secret(Secret::TwelveDataKey, "k").unwrap();
+        assert_eq!(desk.settings().unwrap().timeframe, Timeframe::D1);
+        assert!(desk.refresh(Timeframe::H1).unwrap().is_empty());
+        let symbol = &desk.settings().unwrap().instruments[0].symbol;
+        assert!(desk.chart(symbol, Timeframe::H1).is_ok());
+        assert!(desk.chart(symbol, Timeframe::D1).is_err());
+        let report = desk.analyse(Timeframe::H1, false).unwrap();
+        assert_eq!(report.outcomes.len(), 4);
+        assert!(report.outcomes.iter().all(|o| o.signal.timeframe == Timeframe::H1));
+        assert_eq!(world.stored(), 4);
+    }
+
+    #[test]
     fn sample_data_is_never_downloaded_or_stored() {
         let (desk, world) = desk(World::sample());
-        assert!(desk.refresh().unwrap().is_empty());
+        assert!(desk.refresh(Timeframe::D1).unwrap().is_empty());
         assert_eq!(world.stored(), 0);
     }
 }

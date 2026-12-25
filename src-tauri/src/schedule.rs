@@ -38,7 +38,7 @@ pub fn start(handle: AppHandle, app: App) {
             }
             let mut again = next_run(timeframe, now());
             let mut problems: Vec<Problem> = Vec::new();
-            match commands::run(&app) {
+            match commands::run(&app, timeframe) {
                 Ok((mut report, mut all)) => {
                     again = report.look_again(again, now() + TimeDelta::hours(1));
                     if settings.notify {

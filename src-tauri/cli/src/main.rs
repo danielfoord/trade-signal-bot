@@ -59,9 +59,9 @@ fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
             println!("Signed in.");
             Ok(ExitCode::SUCCESS)
         }
-        Command::Fetch => Ok(report(&desk.refresh()?)),
+        Command::Fetch => Ok(report(&desk.refresh(desk.settings()?.timeframe)?)),
         Command::Signal { no_claude } => {
-            let done = desk.analyse(!no_claude)?;
+            let done = desk.analyse(desk.settings()?.timeframe, !no_claude)?;
             for outcome in &done.outcomes {
                 let known = if outcome.known { " (already journalled)" } else { "" };
                 let waiting = match outcome.waiting.as_ref().and_then(|w| w.until) {

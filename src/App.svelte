@@ -48,8 +48,9 @@
   <div class="body">
     <nav aria-label="Main">
       {#each nav as item (item.name)}
-        <button class="quiet" aria-current={current(item) ? "page" : undefined} aria-label={item.name} title={item.name} onclick={() => go(item)}>
+        <button class="quiet" aria-current={current(item) ? "page" : undefined} aria-label={item.name} onclick={() => go(item)}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={item.icon} /></svg>
+          <span class="tip" aria-hidden="true">{item.name}</span>
         </button>
       {/each}
     </nav>
@@ -71,6 +72,9 @@
   .window { display: flex; flex-direction: column; height: 100%; }
   .body { flex: 1; min-height: 0; display: flex; }
   nav { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 6px; background: var(--surface); border-right: 1px solid var(--line); }
-  nav button { width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted); }
+  nav button { position: relative; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted); }
   nav button[aria-current="page"] { background: var(--raised); color: var(--ink); box-shadow: inset 2px 0 0 var(--brand); }
+  /* Shown at once, where a title attribute waits. */
+  .tip { position: absolute; left: calc(100% + 8px); z-index: 10; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--raised); color: var(--ink); pointer-events: none; visibility: hidden; }
+  nav button:hover .tip, nav button:focus-visible .tip { visibility: visible; }
 </style>

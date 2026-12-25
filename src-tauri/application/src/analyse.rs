@@ -71,7 +71,7 @@ pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Se
 
 impl Desk {
     /// `review` false leaves Claude out, as for a try without a key.
-    pub fn analyse(&self, review: bool) -> Result<RunReport, AppError> {
+    pub fn analyse(&self, timeframe: Timeframe, review: bool) -> Result<RunReport, AppError> {
         let settings = self.settings()?;
         let journal = self.journal.read()?;
         let mut report = RunReport::default();
@@ -80,7 +80,7 @@ impl Desk {
             report.problems.push(("calendar".into(), e));
         }
         for instrument in &settings.instruments {
-            match self.analyse_one(&settings, instrument, &journal, calendar.as_ref(), review) {
+            match self.analyse_one(&settings, instrument, timeframe, &journal, calendar.as_ref(), review) {
                 Ok((outcome, warnings)) => {
                     report.outcomes.push(outcome);
                     report.problems.extend(warnings.into_iter().map(|e| (instrument.symbol.to_string(), e)));
@@ -95,11 +95,11 @@ impl Desk {
         &self,
         settings: &Settings,
         instrument: &Instrument,
+        timeframe: Timeframe,
         journal: &[Signal],
         calendar: Option<&Calendar>,
         review: bool,
     ) -> Result<(Outcome, Vec<AppError>), AppError> {
-        let timeframe = settings.timeframe;
         let series = self.series(settings, instrument, timeframe)?;
         let proposal = Proposal::from_rule(&series, &settings.strategy, instrument, timeframe)?;
         let journalled = journal.iter().find(|s| s.symbol == instrument.symbol && s.timeframe == timeframe && s.time == proposal.time());
@@ -195,7 +195,7 @@ mod tests {
         let (desk, world) = desk(World::buying());
         desk.sign_in(&mut |_| {}).unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
-        let report = desk.analyse(true).unwrap();
+        let report = desk.analyse(Timeframe::D1, true).unwrap();
         assert!(report.problems.iter().all(|(s, _)| s != "AAPL"));
         let signal = &report.outcomes[0].signal;
         assert_eq!((signal.action, signal.vetoed), (Action::Buy, false));
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(world.reviews(), 1);
         assert!(world.sent()[0].contains("BUY"));
         // The same candle again: nothing is asked, written or sent.
-        let again = desk.analyse(true).unwrap();
+        let again = desk.analyse(Timeframe::D1, true).unwrap();
         assert!(again.outcomes[0].known);
         assert_eq!((world.journal().len(), world.reviews(), world.sent().len()), (1, 1, 1));
     }
@@ -213,7 +213,7 @@ mod tests {
         use signaldesk_domain::calendar::Impact;
         let (desk, world) = desk(World::buying());
         world.add_event(Impact::High, 0);
-        let report = desk.analyse(false).unwrap();
+        let report = desk.analyse(Timeframe::D1, false).unwrap();
         let until = report.outcomes[0].waiting.as_ref().unwrap().until.unwrap();
         let later = until + chrono::TimeDelta::days(1);
         assert_eq!(report.look_again(later, later), until);
@@ -226,7 +226,7 @@ mod tests {
         world.set_verdict(Verdict::Disagree);
         desk.sign_in(&mut |_| {}).unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
-        let signal = desk.analyse(true).unwrap().outcomes[0].signal.clone();
+        let signal = desk.analyse(Timeframe::D1, true).unwrap().outcomes[0].signal.clone();
         assert_eq!((signal.action, signal.vetoed), (Action::Hold, true));
         assert!(world.sent().is_empty());
         assert!(describe(&signal).contains("vetoed"));
@@ -235,11 +235,11 @@ mod tests {
     #[test]
     fn a_missing_key_journals_nothing() {
         let (desk, world) = desk(World::buying());
-        let report = desk.analyse(true).unwrap();
+        let report = desk.analyse(Timeframe::D1, true).unwrap();
         assert_eq!(report.problems[0].1, AppError::SignedOut);
         assert!(world.journal().is_empty());
         // Without Claude it goes through.
-        assert_eq!(desk.analyse(false).unwrap().outcomes[0].signal.review, None);
+        assert_eq!(desk.analyse(Timeframe::D1, false).unwrap().outcomes[0].signal.review, None);
         assert_eq!(world.journal().len(), 1);
     }
 
@@ -248,7 +248,7 @@ mod tests {
         let (desk, world) = desk(World::buying());
         world.fail_webhook();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
-        let report = desk.analyse(false).unwrap();
+        let report = desk.analyse(Timeframe::D1, false).unwrap();
         assert_eq!((report.outcomes.len(), world.journal().len()), (1, 1));
         assert!(report.problems.iter().any(|(s, e)| s == "AAPL" && e.to_string().contains("500")));
     }
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn made_up_candles_are_never_journalled() {
         let (desk, world) = desk(World::sample());
-        let report = desk.analyse(false).unwrap();
+        let report = desk.analyse(Timeframe::D1, false).unwrap();
         assert_eq!(report.outcomes.len(), 4);
         assert!(world.journal().is_empty());
     }
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn no_candles_is_a_problem_of_that_instrument() {
         let (desk, _) = desk(World::default());
-        let report = desk.analyse(false).unwrap();
+        let report = desk.analyse(Timeframe::D1, false).unwrap();
         assert_eq!(report.problems.len(), 4);
         assert!(report.problems[0].1.to_string().contains("no candles for AAPL at 1day"));
     }
