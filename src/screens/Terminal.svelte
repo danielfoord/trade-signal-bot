@@ -35,7 +35,7 @@
     {/each}
     <span class="spacer"></span>
     {#if desk.symbol}
-      <label class="muted">Strategy
+      <label class="muted follows">Strategy
         <select disabled={desk.busy !== ""} value={followed} onchange={(e) => desk.follow(desk.symbol, e.currentTarget.value || null)}>
           <StrategyOptions {desk} />
         </select>
@@ -66,11 +66,12 @@
 
 <style>
   .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .toolbar { height: 36px; justify-content: flex-start; background: var(--surface); }
+  .toolbar { height: auto; min-height: 36px; flex-wrap: wrap; row-gap: 4px; padding-block: 4px; justify-content: flex-start; background: var(--surface); }
   .toolbar strong { font-size: 13px; }
   .market { text-transform: capitalize; }
   .rule { width: 1px; height: 18px; background: var(--line); }
   .spacer { flex: 1; }
+  .follows { display: flex; align-items: center; white-space: nowrap; }
   select { height: 24px; max-width: 260px; margin-left: 4px; color: var(--ink); }
   .tf { height: 24px; padding: 0 8px; }
   .tf[aria-pressed="true"] { background: var(--raised); font-weight: 600; }
