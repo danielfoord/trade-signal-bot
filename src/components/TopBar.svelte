@@ -19,7 +19,7 @@
 
 <header>
   <Mark />
-  <span class="wordmark">Signal Desk</span>
+  <span class="wordmark">SignalDesk</span>
   <span class="rule"></span>
   <form onsubmit={find}><input bind:value={wanted} placeholder="Search symbol" aria-label="Search symbol" /></form>
   <span class="muted">Alerts only · no orders are placed</span>

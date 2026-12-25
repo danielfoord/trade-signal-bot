@@ -1,4 +1,4 @@
-// Made by Signal Desk. Shows arrows and alerts; it places no trades.
+// Made by SignalDesk. Shows arrows and alerts; it places no trades.
 //
 {ABOUT}//
 // Copy to MQL5/Indicators, compile it in MetaEditor and drop it on a chart.

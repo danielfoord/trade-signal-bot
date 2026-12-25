@@ -43,7 +43,7 @@ pub fn start(handle: AppHandle, app: App) {
                     again = report.look_again(again, now() + TimeDelta::hours(1));
                     if settings.notify {
                         for outcome in report.outcomes.iter().filter(|o| !o.known && o.signal.action != Action::Hold) {
-                            let shown = handle.notification().builder().title("Signal Desk").body(describe(&outcome.signal)).show();
+                            let shown = handle.notification().builder().title("SignalDesk").body(describe(&outcome.signal)).show();
                             if let Err(e) = shown {
                                 problems.push(Problem { about: "notification".into(), message: e.to_string() });
                             }

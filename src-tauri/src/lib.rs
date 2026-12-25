@@ -63,7 +63,7 @@ pub fn run() {
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
-        eprintln!("Signal Desk couldn't start: {e}");
+        eprintln!("SignalDesk couldn't start: {e}");
         std::process::exit(1);
     }
 }
