@@ -194,6 +194,72 @@ void sd_bollinger(const double &values[], int n, double width, double &out[])
    }
 }
 
+void sd_anchored_vwap(const double &highs[], const double &lows[], const double &closes[], const double &volumes[], int n, bool upper, double &out[])
+{
+   for(int i = 0, i_end = ArraySize(closes); i < i_end; i++)
+   {
+      out[i] = 0.0;
+      if(((n > 0) && ((i + 1) >= n)))
+      {
+         int anchor = ((i + 1) - n);
+         for(int j = ((i + 1) - n), j_end = i; j <= j_end; j++)
+         {
+            if(((upper && (highs[j] >= highs[anchor])) || ((!upper) && (lows[j] <= lows[anchor]))))
+            {
+               anchor = j;
+            }
+         }
+         double money = 0.0;
+         double volume = 0.0;
+         double plain = 0.0;
+         for(int k = anchor, k_end = i; k <= k_end; k++)
+         {
+            double price = (((highs[k] + lows[k]) + closes[k]) / 3.0);
+            money += (price * volumes[k]);
+            volume += volumes[k];
+            plain += price;
+         }
+         out[i] = ((volume > 0.0) ? (money / volume) : (plain / ((double)(((i + 1) - anchor)))));
+      }
+   }
+}
+
+void sd_order_block(const double &opens[], const double &highs[], const double &lows[], const double &closes[], int n, bool buys, bool upper, double &out[])
+{
+   double top = 0.0;
+   double bottom = 0.0;
+   for(int i = 0, i_end = ArraySize(closes); i < i_end; i++)
+   {
+      out[i] = (upper ? top : bottom);
+      if(((buys && (closes[i] < bottom)) || ((!buys) && (closes[i] > top))))
+      {
+         top = 0.0;
+         bottom = 0.0;
+      }
+      if(((n > 0) && (i >= n)))
+      {
+         bool breaks = true;
+         int block = i;
+         for(int j = (i - n), j_end = i; j < j_end; j++)
+         {
+            if(((buys && (closes[i] <= highs[j])) || ((!buys) && (closes[i] >= lows[j]))))
+            {
+               breaks = false;
+            }
+            if(((buys && (closes[j] < opens[j])) || ((!buys) && (closes[j] > opens[j]))))
+            {
+               block = j;
+            }
+         }
+         if((breaks && (block < i)))
+         {
+            top = highs[block];
+            bottom = lows[block];
+         }
+      }
+   }
+}
+
 // session.rs
 int sd_date_of(int day)
 {
@@ -398,7 +464,7 @@ void sd_ma_crossover(const double &closes[], int fast, int slow, int rsi_period,
 }
 
 // rules.rs
-int sd_operand(int kind, int period, double number, const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &session[], const int &days[], double &out[])
+int sd_operand(int kind, int period, double number, const double &opens[], const double &highs[], const double &lows[], const double &closes[], const double &volumes[], const int &session[], const int &days[], double &out[])
 {
    int ready = 0;
    if((kind == 5))
@@ -463,6 +529,38 @@ int sd_operand(int kind, int period, double number, const double &opens[], const
       ready = (period - 1);
    }
    else
+   if((kind == 16))
+   {
+      sd_anchored_vwap(highs, lows, closes, volumes, period, false, out);
+      ready = (period - 1);
+   }
+   else
+   if((kind == 17))
+   {
+      sd_anchored_vwap(highs, lows, closes, volumes, period, true, out);
+      ready = (period - 1);
+   }
+   else
+   if((kind == 18))
+   {
+      sd_order_block(opens, highs, lows, closes, period, true, true, out);
+   }
+   else
+   if((kind == 19))
+   {
+      sd_order_block(opens, highs, lows, closes, period, true, false, out);
+   }
+   else
+   if((kind == 20))
+   {
+      sd_order_block(opens, highs, lows, closes, period, false, true, out);
+   }
+   else
+   if((kind == 21))
+   {
+      sd_order_block(opens, highs, lows, closes, period, false, false, out);
+   }
+   else
    {
       for(int i = 0, i_end = ArraySize(closes); i < i_end; i++)
       {
@@ -493,10 +591,10 @@ int sd_operand(int kind, int period, double number, const double &opens[], const
 
 bool sd_missing(int kind, double value)
 {
-   return (((kind >= 10) && (kind <= 13)) && (value == 0.0));
+   return ((((kind >= 10) && (kind <= 13)) || (kind >= 18)) && (value == 0.0));
 }
 
-void sd_rules(const double &opens[], const double &highs[], const double &lows[], const double &closes[], const int &parts[], const int &left_kinds[], const int &left_periods[], const double &left_numbers[], const int &comparisons[], const int &right_kinds[], const int &right_periods[], const double &right_numbers[], double stop_pct, double target_pct, const int &session[], const bool &over[], const int &days[], bool day_trade, bool can_short, int &out[])
+void sd_rules(const double &opens[], const double &highs[], const double &lows[], const double &closes[], const double &volumes[], const int &parts[], const int &left_kinds[], const int &left_periods[], const double &left_numbers[], const int &comparisons[], const int &right_kinds[], const int &right_periods[], const double &right_numbers[], double stop_pct, double target_pct, const int &session[], const bool &over[], const int &days[], bool day_trade, bool can_short, int &out[])
 {
    int len = ArraySize(closes);
    bool open_long[];
@@ -534,8 +632,8 @@ void sd_rules(const double &opens[], const double &highs[], const double &lows[]
    ArrayInitialize(right, 0.0);
    for(int c = 0, c_end = ArraySize(parts); c < c_end; c++)
    {
-      int left_ready = sd_operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, days, left);
-      int right_ready = sd_operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, days, right);
+      int left_ready = sd_operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, volumes, session, days, left);
+      int right_ready = sd_operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, volumes, session, days, right);
       for(int i = 0, i_end = len; i < i_end; i++)
       {
          bool holds = false;
@@ -629,6 +727,148 @@ void sd_rules(const double &opens[], const double &highs[], const double &lows[]
          entry = closes[i];
       }
       out[i] = current;
+   }
+}
+
+// vwap_pullback.rs
+void sd_vwap_pullback(const double &opens[], const double &highs[], const double &lows[], const double &closes[], const double &volumes[], const int &days[], int bar_minutes, int sides, int bias, double target, bool can_short, double &vwap[], int &out[])
+{
+   int len = ArraySize(closes);
+   int ripe = ((59 + bar_minutes) / bar_minutes);
+   if((ripe < 3))
+   {
+      ripe = 3;
+   }
+   int flips[];
+   ArrayResize(flips, len);
+   ArrayInitialize(flips, 0);
+   double atr = 0.0;
+   double first = 0.0;
+   double weight = 0.0;
+   double moved = 0.0;
+   double squares = 0.0;
+   int bars = 0;
+   double average = 0.0;
+   double deviation = 0.0;
+   int above = 0;
+   int below = 0;
+   int trend = 0;
+   int last_side = 0;
+   int trades = 0;
+   double old_average = 0.0;
+   double old_deviation = 0.0;
+   double old_weight = 0.0;
+   int position = 0;
+   int decided = 0;
+   double risk = 0.0;
+   bool safe = false;
+   for(int i = 0, i_end = len; i < i_end; i++)
+   {
+      double range = (highs[i] - lows[i]);
+      if((i > 0))
+      {
+         range = MathMax(MathMax(range, MathAbs((highs[i] - closes[(i - 1)]))), MathAbs((lows[i] - closes[(i - 1)])));
+      }
+      atr = ((i < 14) ? (atr + (range / 14.0)) : (((atr * 13.0) + range) / 14.0));
+      double price = (((highs[i] + lows[i]) + closes[i]) / 3.0);
+      bool new_day = ((i == 0) || (days[i] != days[(i - 1)]));
+      if(new_day)
+      {
+         bool known = ((bars >= 3) && (deviation > 0.0));
+         old_average = average;
+         old_deviation = deviation;
+         old_weight = (known ? weight : 0.0);
+         first = price;
+         weight = 0.0;
+         moved = 0.0;
+         squares = 0.0;
+         bars = 0;
+         above = 0;
+         below = 0;
+         trend = 0;
+         last_side = 0;
+         trades = 0;
+      }
+      double counts = ((volumes[i] > 0.0) ? volumes[i] : 1.0);
+      weight += counts;
+      moved += (counts * (price - first));
+      squares += ((counts * (price - first)) * (price - first));
+      bars += 1;
+      average = (first + (moved / weight));
+      deviation = MathSqrt(MathMax(((squares / weight) - ((moved / weight) * (moved / weight))), 0.0));
+      vwap[i] = average;
+      double wide = MathMax(deviation, ((i < 13) ? 0.0 : (0.4 * atr)));
+      bool ready = (((i >= 13) && (bars >= ripe)) && (wide > 0.0));
+      double clear = (0.15 * wide);
+      double gap = (closes[i] - average);
+      above = ((gap > clear) ? (above + 1) : 0);
+      below = ((gap < (-clear)) ? (below + 1) : 0);
+      if((ready && (above >= 2)))
+      {
+         trend = 1;
+      }
+      else
+      if((ready && (below >= 2)))
+      {
+         trend = (-1);
+      }
+      if((ready && ((above > 0) || (below > 0))))
+      {
+         int side = ((above > 0) ? 1 : (-1));
+         if(((last_side != 0) && (side != last_side)))
+         {
+            flips[i] = 1;
+         }
+         last_side = side;
+      }
+      int changes = 0;
+      for(int j = (i - MathMin(i, 13)), j_end = i; j <= j_end; j++)
+      {
+         changes += flips[j];
+      }
+      double slope = ((bars > 5) ? (average - vwap[(i - 5)]) : 0.0);
+      int migration = 0;
+      if((old_weight > 0.0))
+      {
+         double shift = ((average - old_average) / old_deviation);
+         if(((MathAbs(shift) >= 1.0) && (MathAbs(((shift * weight) / (old_weight + weight))) >= 0.2)))
+         {
+            migration = ((shift > 0.0) ? 1 : (-1));
+         }
+      }
+      if((position != 0))
+      {
+         double gain = ((closes[i] - opens[(decided + 1)]) * ((double)(position)));
+         double floor = (safe ? 0.0 : (-risk));
+         if(((((new_day || (gain <= floor)) || (gain >= (target * risk))) || ((position == 1) && (below >= 2))) || ((position == (-1)) && (above >= 2))))
+         {
+            position = 0;
+         }
+         else
+         if((gain >= risk))
+         {
+            safe = true;
+         }
+      }
+      else
+      if(((ready && (changes < 3)) && (trades < 2)))
+      {
+         double least = (0.75 * atr);
+         double most = (3.0 * atr);
+         bool free = ((bias == 0) || (old_weight == 0.0));
+         bool buys = (((((((((sides != 2) && (trend == 1)) && (slope > 0.0)) && ((lows[i] - average) <= (0.5 * wide))) && ((lows[i] - average) >= (-wide))) && (gap > clear)) && (gap < (2.0 * wide))) && (closes[i] > opens[i])) && ((free || (migration == 1)) || ((bias == 1) && (migration == 0))));
+         bool sells = (((((((((can_short && (sides != 1)) && (trend == (-1))) && (slope < 0.0)) && ((highs[i] - average) >= ((-0.5) * wide))) && ((highs[i] - average) <= wide)) && (gap < (-clear))) && (gap > ((-2.0) * wide))) && (closes[i] < opens[i])) && ((free || (migration == (-1))) || ((bias == 1) && (migration == 0))));
+         double room = MathMax((MathAbs(gap) + wide), least);
+         if(((buys || sells) && (room <= most)))
+         {
+            position = (buys ? 1 : (-1));
+            decided = i;
+            risk = room;
+            safe = false;
+            trades += 1;
+         }
+      }
+      out[i] = position;
    }
 }
 

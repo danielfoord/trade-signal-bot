@@ -48,6 +48,7 @@
   <section class="mono">
     <h2>{chart.strategy}</h2>
     {#each chart.rule as sentence (sentence)}<p class="muted rule">{sentence}.</p>{/each}
+    {#if chart.caveat}<p class="rule">{chart.caveat}.</p>{/if}
     <h2>Backtest · {chart.symbol} {timeframeName(chart.timeframe)}</h2>
     <div class="kv"><span class="muted">Return</span><span>{percent(chart.backtest.total_return_pct)}</span></div>
     <div class="kv"><span class="muted">Buy and hold</span><span>{percent(chart.backtest.buy_hold_pct)}</span></div>

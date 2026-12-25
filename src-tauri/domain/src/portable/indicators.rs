@@ -150,3 +150,60 @@ pub fn bollinger(values: &[f64], n: usize, width: f64, out: &mut [f64]) {
         }
     }
 }
+
+/// The average price, weighed by volume, since the highest (`upper`) or lowest price of the last `n` bars, this one
+/// included. Bars without any volume since then count the same. Ready from bar `n - 1`.
+pub fn anchored_vwap(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64], n: usize, upper: bool, out: &mut [f64]) {
+    for i in 0..closes.len() {
+        out[i] = 0.0;
+        if n > 0 && i + 1 >= n {
+            let mut anchor: usize = i + 1 - n;
+            for j in (i + 1 - n)..=i {
+                if (upper && highs[j] >= highs[anchor]) || (!upper && lows[j] <= lows[anchor]) {
+                    anchor = j;
+                }
+            }
+            let mut money: f64 = 0.0;
+            let mut volume: f64 = 0.0;
+            let mut plain: f64 = 0.0;
+            for k in anchor..=i {
+                let price: f64 = (highs[k] + lows[k] + closes[k]) / 3.0;
+                money += price * volumes[k];
+                volume += volumes[k];
+                plain += price;
+            }
+            out[i] = if volume > 0.0 { money / volume } else { plain / (i + 1 - anchor) as f64 };
+        }
+    }
+}
+
+/// The top (`upper`) or bottom of the latest order block: the last falling bar before a close above the `n` bars before it
+/// (`buys`), or the last rising one before a close below them. It counts from the bar after that close, up to and with the
+/// one that closes through it. Zero where there is none.
+pub fn order_block(opens: &[f64], highs: &[f64], lows: &[f64], closes: &[f64], n: usize, buys: bool, upper: bool, out: &mut [f64]) {
+    let mut top: f64 = 0.0;
+    let mut bottom: f64 = 0.0;
+    for i in 0..closes.len() {
+        out[i] = if upper { top } else { bottom };
+        if (buys && closes[i] < bottom) || (!buys && closes[i] > top) {
+            top = 0.0;
+            bottom = 0.0;
+        }
+        if n > 0 && i >= n {
+            let mut breaks: bool = true;
+            let mut block: usize = i;
+            for j in (i - n)..i {
+                if (buys && closes[i] <= highs[j]) || (!buys && closes[i] >= lows[j]) {
+                    breaks = false;
+                }
+                if (buys && closes[j] < opens[j]) || (!buys && closes[j] > opens[j]) {
+                    block = j;
+                }
+            }
+            if breaks && block < i {
+                top = highs[block];
+                bottom = lows[block];
+            }
+        }
+    }
+}

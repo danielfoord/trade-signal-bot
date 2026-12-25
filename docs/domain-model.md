@@ -15,6 +15,9 @@ Claude gives its judgement and can only hold a new position back.
 | Condition | A comparison of two prices or indicators at a candle's close. |
 | Session | A stock exchange's day by its published calendar: New York's, 09:30 to 16:00 or 13:00, or London's, 08:00 to 16:30 or 12:30. |
 | Day before | The last whole day of trading. A day ends at 17:00 in New York, for every instrument. |
+| Anchored VWAP | The average price, weighed by volume, since the lowest low or highest high of so many candles. Without volume each candle counts the same. |
+| Order block | The last opposite candle before a close beyond the candles before it. It counts from the next candle until a close through it. |
+| VWAP pullback | A strategy that buys dips to the day's VWAP in an uptrend, or the mirror of it. It has settings instead of conditions. |
 | Draft | A strategy Claude wrote from the user's words. Nothing follows it until the user saves it and says so. |
 | Stance | Long, flat or short. Stocks are never short. |
 | Action | What to do to move between stances: buy, sell or hold. |

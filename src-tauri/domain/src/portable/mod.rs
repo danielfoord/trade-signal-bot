@@ -8,3 +8,4 @@ pub mod indicators;
 pub mod ma_crossover;
 pub mod rules;
 pub mod session;
+pub mod vwap_pullback;

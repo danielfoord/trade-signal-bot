@@ -53,7 +53,10 @@
       }
       const line = (values: (number | null)[], color: string, pane = 0) => {
         const series = chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, pane);
-        series.setData(values.flatMap((value, i) => (value == null ? [] : [{ time: at(view.candles[i]!.time), value }])));
+        // The piece that leaves a point has its colour: none across a gap.
+        series.setData(
+          values.flatMap((value, i) => (value == null ? [] : [{ time: at(view.candles[i]!.time), value, ...(values[i + 1] == null && { color: "transparent" }) }])),
+        );
         return series;
       };
       if (show.sma) {

@@ -18,7 +18,7 @@ export interface Instrument {
   strategy?: string | null;
 }
 
-export type OperandKind = "number" | "open" | "high" | "low" | "close" | "sma" | "ema" | "rsi" | "highest_high" | "lowest_low" | "opening_high" | "opening_low" | "previous_high" | "previous_low" | "bollinger_upper" | "bollinger_lower";
+export type OperandKind = "number" | "open" | "high" | "low" | "close" | "sma" | "ema" | "rsi" | "highest_high" | "lowest_low" | "opening_high" | "opening_low" | "previous_high" | "previous_low" | "bollinger_upper" | "bollinger_lower" | "vwap_from_low" | "vwap_from_high" | "buy_block_top" | "buy_block_bottom" | "sell_block_top" | "sell_block_bottom";
 /** `value` goes with a number and with the bands, in standard deviations, and `period` with those that look at several bars, or minutes for the opening ones. */
 export interface Operand {
   kind: OperandKind;
@@ -42,7 +42,16 @@ export type Rules = Record<Part, Condition[]> & {
   /** One position a day at most, inside the session. */
   day_trade: boolean;
   session: "new_york" | "london";
+  /** Decides in place of the conditions, the stop and the target. */
+  pullback?: Pullback;
 };
+
+/** The settings of a pullback to the day's VWAP. The target is in times the risk. */
+export interface Pullback {
+  sides: "both" | "long" | "short";
+  bias: "off" | "block" | "require";
+  target_r: number;
+}
 
 export interface Draft {
   rules: Rules;
@@ -122,6 +131,7 @@ export interface Backtest {
   /** The strategy that was tested, and what it does in words. */
   strategy: string;
   rule: string[];
+  caveat: string | null;
   stats: Stats;
   trades: Trade[];
   curve: { time: string; strategy_pct: number; buy_hold_pct: number; drawdown_pct: number }[];
@@ -144,6 +154,8 @@ export interface ChartView {
   rule: string[];
   /** Why the strategy can't decide on this chart, if it can't. */
   unfit: string | null;
+  /** What to know about the strategy's figures on these candles. */
+  caveat: string | null;
   lines: { name: string; values: (number | null)[] }[];
   rsi_period: number;
   rsi: (number | null)[];
