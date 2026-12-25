@@ -33,6 +33,7 @@ export function fakeApi(now = Date.now()): Api {
     ],
   };
   const secrets = new Set<T.Secret>();
+  let signedIn = false;
   const readings = new Map<string, T.Sentiment>();
   const signal = (symbol: string): T.Signal => ({
     symbol,
@@ -81,10 +82,17 @@ export function fakeApi(now = Date.now()): Api {
       settings = structuredClone(next);
     },
     secretsSet: async () =>
-      (["anthropic_key", "twelve_data_key", "webhook_url"] as const).map((s) => [s, secrets.has(s)]),
+      (["twelve_data_key", "webhook_url"] as const).map((s) => [s, secrets.has(s)]),
     setSecret: async (secret, value) => {
       if (value.trim()) secrets.add(secret);
       else secrets.delete(secret);
+    },
+    signedIn: async () => signedIn,
+    signIn: async () => {
+      signedIn = true;
+    },
+    signOut: async () => {
+      signedIn = false;
     },
     fetchAndAnalyse: async () => ({ report: [], problems: [] }),
     watchlist: async () =>

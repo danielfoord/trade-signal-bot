@@ -12,8 +12,9 @@ With [devbox](https://www.jetify.com/devbox): `devbox run dev`. Without it: Node
 To try it without any key, turn on **Sample data** in Settings. For real use, add in Settings:
 
 - a [Twelve Data](https://twelvedata.com) API key, for candles;
-- an Anthropic API key, for reviews, chat and news. Each call costs API credit, and a news reading also pays for
-  web search.
+- a Claude Console account with API credit, for reviews, chat and news. Sign in from Settings (or `signal-desk login`
+  on the command line); the app downloads Anthropic's `ant` tool the first time. `ANTHROPIC_API_KEY`, if set, is used
+  instead. Each call costs API credit, and a news reading also pays for web search.
 
 Keys are kept in the system keychain.
 

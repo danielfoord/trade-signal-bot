@@ -7,6 +7,9 @@ export interface Api {
   saveSettings(settings: T.Settings): Promise<void>;
   secretsSet(): Promise<[T.Secret, boolean][]>;
   setSecret(secret: T.Secret, value: string): Promise<void>;
+  signedIn(): Promise<boolean>;
+  signIn(): Promise<void>;
+  signOut(): Promise<void>;
   fetchAndAnalyse(): Promise<T.Run>;
   watchlist(): Promise<T.WatchRow[]>;
   chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;

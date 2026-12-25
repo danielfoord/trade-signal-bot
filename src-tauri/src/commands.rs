@@ -50,7 +50,7 @@ pub(crate) fn run(app: &App) -> Result<(RunReport, Vec<(String, AppError)>), App
     let _one = app.analysing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Without a data key the stored candles are still worth looking at.
     let fetched = app.desk.refresh().unwrap_or_else(|e| vec![("candles".into(), e)]);
-    let review = app.desk.secrets_set()?.contains(&(Secret::AnthropicKey, true));
+    let review = app.desk.signed_in()?;
     Ok((app.desk.analyse(review)?, fetched))
 }
 
@@ -88,6 +88,21 @@ pub async fn secrets_set(state: State<'_, App>) -> Result<Vec<(Secret, bool)>, F
 #[tauri::command]
 pub async fn set_secret(state: State<'_, App>, secret: Secret, value: String) -> Result<(), Failure> {
     work(&state, move |d| d.set_secret(secret, &value)).await
+}
+
+#[tauri::command]
+pub async fn signed_in(state: State<'_, App>) -> Result<bool, Failure> {
+    work(&state, |d| d.signed_in()).await
+}
+
+#[tauri::command]
+pub async fn sign_in(state: State<'_, App>) -> Result<(), Failure> {
+    work(&state, |d| d.sign_in()).await
+}
+
+#[tauri::command]
+pub async fn sign_out(state: State<'_, App>) -> Result<(), Failure> {
+    work(&state, |d| d.sign_out()).await
 }
 
 #[tauri::command]

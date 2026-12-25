@@ -21,6 +21,7 @@ struct State {
     candles: HashMap<(Symbol, Timeframe), Series>,
     journal: Vec<Signal>,
     secrets: HashMap<Secret, String>,
+    signed_in: bool,
     sent: Vec<String>,
     questions: Vec<String>,
     history_length: usize,
@@ -46,6 +47,7 @@ impl Default for State {
             candles: HashMap::new(),
             journal: Vec::new(),
             secrets: HashMap::new(),
+            signed_in: false,
             sent: Vec::new(),
             questions: Vec::new(),
             history_length: 0,
@@ -223,6 +225,20 @@ impl Secrets for World {
     }
 }
 
+impl Account for World {
+    fn credential(&self) -> Result<Option<Credential>, PortError> {
+        Ok(self.0.lock().unwrap().signed_in.then(|| Credential::SignIn("token".into())))
+    }
+    fn sign_in(&self) -> Result<(), PortError> {
+        self.0.lock().unwrap().signed_in = true;
+        Ok(())
+    }
+    fn sign_out(&self) -> Result<(), PortError> {
+        self.0.lock().unwrap().signed_in = false;
+        Ok(())
+    }
+}
+
 impl MarketData for World {
     fn fetch(&self, _: &str, instrument: &Instrument, _: Timeframe, _: usize) -> Result<Vec<Candle>, PortError> {
         if self.0.lock().unwrap().fail_fetch.as_deref() == Some(instrument.symbol.as_str()) {
@@ -233,7 +249,7 @@ impl MarketData for World {
 }
 
 impl Claude for World {
-    fn sentiment(&self, _: &str, _: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
+    fn sentiment(&self, _: &Credential, _: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError> {
         let mut state = self.0.lock().unwrap();
         if state.fail_sentiment {
             return Err(PortError("the search failed".into()));
@@ -242,7 +258,7 @@ impl Claude for World {
         let symbol = instrument.symbol.clone();
         Ok(Sentiment { symbol, at: now, mood: Mood::Neutral, confidence: Confidence::Low, summary: "s".into(), drivers: vec![] })
     }
-    fn review(&self, _: &str, _: &str, snapshot: &Snapshot) -> Result<Review, PortError> {
+    fn review(&self, _: &Credential, _: &str, snapshot: &Snapshot) -> Result<Review, PortError> {
         let mut state = self.0.lock().unwrap();
         state.reviewed_with_news = snapshot.news.is_some();
         state.reviews += 1;
@@ -254,7 +270,7 @@ impl Claude for World {
             risks: vec![],
         })
     }
-    fn ask(&self, _: &str, _: &str, _: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError> {
+    fn ask(&self, _: &Credential, _: &str, _: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError> {
         let mut state = self.0.lock().unwrap();
         state.questions.push(question.into());
         state.history_length = history.len();
@@ -323,6 +339,7 @@ pub fn desk(world: World) -> (Desk, World) {
         candles: Box::new(world.clone()),
         journal: Box::new(world.clone()),
         secrets: Box::new(world.clone()),
+        account: Box::new(world.clone()),
         market: Box::new(world.clone()),
         claude: Box::new(world.clone()),
         webhook: Box::new(world.clone()),

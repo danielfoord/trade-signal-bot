@@ -1,5 +1,6 @@
 //! The real things behind the application's ports.
 
+mod ant;
 mod calendar;
 mod claude;
 mod files;
@@ -12,6 +13,7 @@ mod webhook;
 #[cfg(test)]
 mod server;
 
+pub use ant::Ant;
 pub use calendar::ForexFactory;
 pub use claude::Anthropic;
 pub use files::{CsvCandles, JsonCalendar, JsonSentiments, JsonlJournal, TomlSettings};
@@ -39,6 +41,7 @@ pub fn desk(folder: &Path) -> Desk {
         candles: Box::new(CsvCandles::new(folder.join("candles"))),
         journal: Box::new(JsonlJournal::new(folder.join("journal.jsonl"))),
         secrets: Box::new(Keychain::system()),
+        account: Box::new(Ant::new(folder.join("ant"))),
         market: Box::new(TwelveData::default()),
         claude: Box::new(Anthropic::default()),
         webhook: Box::new(HttpWebhook),

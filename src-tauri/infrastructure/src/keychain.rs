@@ -54,7 +54,6 @@ impl Keychain {
 
 fn names(secret: Secret) -> (&'static str, &'static str) {
     match secret {
-        Secret::AnthropicKey => ("anthropic-key", "ANTHROPIC_API_KEY"),
         Secret::TwelveDataKey => ("twelve-data-key", "TWELVEDATA_API_KEY"),
         Secret::WebhookUrl => ("webhook-url", "WEBHOOK_URL"),
     }
@@ -110,20 +109,19 @@ mod tests {
     #[test]
     fn each_secret_is_kept_apart_and_the_environment_wins() {
         let keychain = Keychain::new(Box::new(Memory::default()), |name| (name == "WEBHOOK_URL").then(|| "env".into()));
-        assert_eq!(keychain.get(Secret::AnthropicKey).unwrap(), None);
-        keychain.set(Secret::AnthropicKey, Some("a")).unwrap();
-        keychain.set(Secret::WebhookUrl, Some("kept")).unwrap();
-        assert_eq!(keychain.get(Secret::AnthropicKey).unwrap().as_deref(), Some("a"));
         assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap(), None);
+        keychain.set(Secret::TwelveDataKey, Some("a")).unwrap();
+        keychain.set(Secret::WebhookUrl, Some("kept")).unwrap();
+        assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap().as_deref(), Some("a"));
         assert_eq!(keychain.get(Secret::WebhookUrl).unwrap().as_deref(), Some("env"));
-        keychain.set(Secret::AnthropicKey, None).unwrap();
-        assert_eq!(keychain.get(Secret::AnthropicKey).unwrap(), None);
+        keychain.set(Secret::TwelveDataKey, None).unwrap();
+        assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap(), None);
     }
 
     #[test]
     fn a_locked_keychain_says_so() {
         let keychain = Keychain::new(Box::new(Locked), |_| None);
-        assert_eq!(keychain.get(Secret::AnthropicKey).unwrap_err().0, "keychain: locked");
-        assert!(keychain.set(Secret::AnthropicKey, Some("a")).is_err());
+        assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap_err().0, "keychain: locked");
+        assert!(keychain.set(Secret::TwelveDataKey, Some("a")).is_err());
     }
 }

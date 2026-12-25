@@ -19,17 +19,15 @@ use signaldesk_domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Secret {
-    AnthropicKey,
     TwelveDataKey,
     WebhookUrl,
 }
 
 impl Secret {
-    pub const ALL: [Self; 3] = [Self::AnthropicKey, Self::TwelveDataKey, Self::WebhookUrl];
+    pub const ALL: [Self; 2] = [Self::TwelveDataKey, Self::WebhookUrl];
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::AnthropicKey => "Anthropic API key",
             Self::TwelveDataKey => "Twelve Data API key",
             Self::WebhookUrl => "webhook address",
         }
@@ -57,6 +55,24 @@ pub trait Secrets: Send + Sync {
     fn get(&self, secret: Secret) -> Result<Option<String>, PortError>;
     /// None forgets it.
     fn set(&self, secret: Secret, value: Option<&str>) -> Result<(), PortError>;
+}
+
+/// What a request to Claude is signed with.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Credential {
+    /// From the environment, for CI and servers.
+    ApiKey(String),
+    /// The short-lived token of the user's own sign-in.
+    SignIn(String),
+}
+
+/// The user's Claude account.
+pub trait Account: Send + Sync {
+    /// None if not signed in.
+    fn credential(&self) -> Result<Option<Credential>, PortError>;
+    /// Opens the browser and waits for the user to finish there.
+    fn sign_in(&self) -> Result<(), PortError>;
+    fn sign_out(&self) -> Result<(), PortError>;
 }
 
 pub trait MarketData: Send + Sync {
@@ -97,11 +113,18 @@ pub struct Answer {
 }
 
 pub trait Claude: Send + Sync {
-    fn review(&self, key: &str, model: &str, snapshot: &Snapshot) -> Result<Review, PortError>;
+    fn review(&self, credential: &Credential, model: &str, snapshot: &Snapshot) -> Result<Review, PortError>;
     /// Searches public and trading news and says how it leans. Links must be ones the search returned.
-    fn sentiment(&self, key: &str, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError>;
+    fn sentiment(&self, credential: &Credential, model: &str, instrument: &Instrument, now: NaiveDateTime) -> Result<Sentiment, PortError>;
     /// A question about the chart. `history` is what was said before, oldest first.
-    fn ask(&self, key: &str, model: &str, chart: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError>;
+    fn ask(
+        &self,
+        credential: &Credential,
+        model: &str,
+        chart: &Snapshot,
+        history: &[ChatTurn],
+        question: &str,
+    ) -> Result<Answer, PortError>;
 }
 
 pub trait Webhook: Send + Sync {

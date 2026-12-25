@@ -20,6 +20,7 @@ pub enum AppError {
     Port(PortError),
     MissingSecret(Secret),
     NoData(String),
+    SignedOut,
 }
 
 impl fmt::Display for AppError {
@@ -28,6 +29,7 @@ impl fmt::Display for AppError {
             Self::Domain(e) => e.fmt(f),
             Self::Port(e) => e.fmt(f),
             Self::MissingSecret(s) => write!(f, "no {}: add it in Settings", s.title()),
+            Self::SignedOut => f.write_str("not signed in to Claude: sign in from Settings"),
             Self::NoData(symbol) => write!(f, "no candles for {symbol} yet: fetch them first"),
         }
     }

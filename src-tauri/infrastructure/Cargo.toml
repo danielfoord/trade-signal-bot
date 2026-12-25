@@ -15,6 +15,7 @@ serde_json.workspace = true
 toml = "1"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 keyring = "4"
+sha2 = "0.11"
 
 [lints]
 workspace = true

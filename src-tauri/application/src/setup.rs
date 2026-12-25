@@ -1,6 +1,9 @@
 //! Settings, secrets and getting candles.
 
-use crate::{AppError, Desk, ports::Secret};
+use crate::{
+    AppError, Desk,
+    ports::{Credential, Secret},
+};
 use signaldesk_domain::{
     market::{Instrument, Series, Timeframe},
     settings::Settings,
@@ -29,6 +32,22 @@ impl Desk {
 
     pub(crate) fn required(&self, secret: Secret) -> Result<String, AppError> {
         self.secrets.get(secret)?.ok_or(AppError::MissingSecret(secret))
+    }
+
+    pub fn signed_in(&self) -> Result<bool, AppError> {
+        Ok(self.account.credential()?.is_some())
+    }
+
+    pub fn sign_in(&self) -> Result<(), AppError> {
+        Ok(self.account.sign_in()?)
+    }
+
+    pub fn sign_out(&self) -> Result<(), AppError> {
+        Ok(self.account.sign_out()?)
+    }
+
+    pub(crate) fn credential(&self) -> Result<Credential, AppError> {
+        self.account.credential()?.ok_or(AppError::SignedOut)
     }
 
     /// The candles that have closed: stored ones, or made-up ones if the user chose those.
