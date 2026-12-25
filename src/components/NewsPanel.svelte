@@ -18,7 +18,7 @@
     {#each read.drivers as driver (driver.url)}
       <li>
         <span class={tone[driver.leaning]}>{driver.leaning}</span>
-        <button class="text link" onclick={() => desk.api.openLink(driver.url)}>{driver.headline}</button>
+        <button class="text link" onclick={() => desk.openLink(driver.url)}>{driver.headline}</button>
         <span class="muted">{new URL(driver.url).hostname}</span>
       </li>
     {/each}
@@ -27,7 +27,7 @@
   <p class="muted">The news hasn't been read for {desk.symbol}.</p>
 {/if}
 <button disabled={desk.busy !== "" || !desk.symbol} onclick={() => desk.readNews(read !== null)}>
-  {read ? "Read again" : "Read the news"}
+  {desk.busy === "Reading the news" ? "Reading the news…" : read ? "Read again" : "Read the news"}
 </button>
 <p class="muted">Claude searches the web. Each reading costs API credit. Check the sources yourself.</p>
 

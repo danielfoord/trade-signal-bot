@@ -13,13 +13,13 @@
   {#if last}<span>Last closed bar {isoDay(last)}</span>{/if}
   <span>{desk.nextRun ? `Next run ${moment(desk.nextRun)}` : "Scheduled runs off"}</span>
   <span aria-live="polite">{desk.busy ? `${desk.busy}…` : ""}</span>
-  <span class="problems" role="alert">{desk.problems.join(" · ")}</span>
+  <span class="space"></span>
   <span>{desk.settings?.model}</span>
   <UpdateOffer api={desk.api} />
 </footer>
 
 <style>
   footer { height: 24px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .problems { flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--sell); }
+  .space { flex: 1; }
   footer :global(> button) { height: 20px; font-size: 11px; }
 </style>

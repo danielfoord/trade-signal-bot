@@ -59,7 +59,7 @@ impl Desk {
             self.candles.load(&instrument.symbol, timeframe)?
         };
         let series = series.closed(timeframe, now);
-        if series.is_empty() { Err(AppError::NoData(instrument.symbol.to_string())) } else { Ok(series) }
+        if series.is_empty() { Err(AppError::NoData(format!("{} at {}", instrument.symbol, timeframe.name()))) } else { Ok(series) }
     }
 
     /// Downloads the candles of the whole watchlist. One that fails doesn't stop the others.

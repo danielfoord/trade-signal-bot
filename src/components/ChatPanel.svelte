@@ -18,7 +18,8 @@
 
   async function send(text: string) {
     question = "";
-    await desk.ask(text);
+    // Nobody should have to type it again.
+    if (!(await desk.ask(text)) && !question) question = text;
   }
 </script>
 

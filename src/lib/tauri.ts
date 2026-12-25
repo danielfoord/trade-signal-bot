@@ -4,7 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Api } from "./api";
-import type { SignInStep } from "./types";
+import type { Run, SignInStep } from "./types";
 
 export const tauriApi: Api = {
   settings: () => invoke("settings"),
@@ -25,7 +25,7 @@ export const tauriApi: Api = {
   lastSentiment: (symbol) => invoke("last_sentiment", { symbol }),
   nextRun: () => invoke("next_run"),
   openLink: (url) => openUrl(url),
-  onRunFinished: (then) => listen("run-finished", then),
+  onRunFinished: (then) => listen<Run["problems"]>("run-finished", (e) => then(e.payload)),
   aboutUpdates: () => invoke("about_updates"),
   setAutoUpdate: (auto) => invoke("set_auto_update", { auto }),
   checkUpdate: (asked) => invoke("check_update", { asked }),

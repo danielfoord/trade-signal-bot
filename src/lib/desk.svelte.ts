@@ -40,6 +40,7 @@ export class Desk {
   /** Runs something slow, saying what, and keeps what goes wrong. */
   async attempt(what: string, job: () => Promise<void>): Promise<void> {
     this.busy = what;
+    this.problems = [];
     try {
       await job();
     } catch (e) {
@@ -80,11 +81,11 @@ export class Desk {
     this.agenda = null;
     this.sentiment = null;
     if (!symbol) return;
-    const [agenda, sentiment] = await Promise.all([this.api.agenda(symbol), this.api.lastSentiment(symbol)]);
-    if (choice !== this.choice) return;
-    this.agenda = agenda;
-    this.sentiment = sentiment;
     try {
+      const [agenda, sentiment] = await Promise.all([this.api.agenda(symbol), this.api.lastSentiment(symbol)]);
+      if (choice !== this.choice) return;
+      this.agenda = agenda;
+      this.sentiment = sentiment;
       const chart = await this.api.chart(symbol, timeframe);
       if (choice !== this.choice) return;
       this.chart = chart;
@@ -98,8 +99,29 @@ export class Desk {
     await this.attempt("Fetching and analysing", async () => {
       const run = await this.api.fetchAndAnalyse();
       await this.reload();
-      this.problems = run.problems.map((p) => `${p.about}: ${p.message}`);
+      this.report(run.problems);
     });
+  }
+
+  /** Shows what a scheduled run found, and what went wrong in it. */
+  async runFinished(problems: T.Run["problems"]): Promise<void> {
+    await this.attempt("Loading", async () => {
+      await this.reload();
+      this.report(problems);
+    });
+  }
+
+  /** Adds to what loading the screen already complained of. */
+  private report(problems: T.Run["problems"]): void {
+    this.problems = [...new Set([...this.problems, ...problems.map((p) => `${p.about}: ${p.message}`)])];
+  }
+
+  async openLink(url: string): Promise<void> {
+    try {
+      await this.api.openLink(url);
+    } catch (e) {
+      this.problems = [`The link didn't open: ${String(e)}`];
+    }
   }
 
   async readNews(again: boolean): Promise<void> {
@@ -110,21 +132,25 @@ export class Desk {
     });
   }
 
-  async ask(question: string): Promise<void> {
+  /** Whether there was an answer. */
+  async ask(question: string): Promise<boolean> {
     const text = question.trim();
-    if (!text || this.busy) return;
+    if (!text || this.busy) return false;
     const choice = this.choice;
+    let answered = false;
     await this.attempt("Claude is looking at the chart", async () => {
       const history = this.turns.map(({ question, reply }) => ({ question, reply }));
       this.asking = { question: text, reply: "" };
       const answer = await this.api.ask(this.symbol, this.timeframe, history, text, (reply) => {
         if (choice === this.choice && this.asking) this.asking.reply = reply;
       }).finally(() => (this.asking = null));
+      answered = true;
       if (choice !== this.choice) return;
       const reply = answer.left_out.length ? `${answer.reply}\n\nNot drawn: ${answer.left_out.join("; ")}` : answer.reply;
       const count = answer.drawings.length;
       this.turns.push({ question: text, reply, added: count ? `+ ${count} ${count === 1 ? "drawing" : "drawings"}` : "" });
       this.drawings.push(...answer.drawings.map((drawing) => ({ drawing, shown: true })));
     });
+    return answered;
   }
 }
