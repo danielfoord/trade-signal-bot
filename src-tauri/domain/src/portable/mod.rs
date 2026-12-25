@@ -6,3 +6,4 @@
 
 pub mod indicators;
 pub mod ma_crossover;
+pub mod rules;

@@ -349,6 +349,7 @@ fn expression(e: &Expr) -> Result<String> {
 const SOURCES: &[(&str, &str)] = &[
     ("indicators.rs", include_str!("../../domain/src/portable/indicators.rs")),
     ("ma_crossover.rs", include_str!("../../domain/src/portable/ma_crossover.rs")),
+    ("rules.rs", include_str!("../../domain/src/portable/rules.rs")),
 ];
 
 pub fn include_file() -> Result<String> {

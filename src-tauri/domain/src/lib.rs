@@ -13,6 +13,7 @@ pub mod market;
 #[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 pub mod portable;
 pub mod review;
+pub mod rules;
 pub mod schedule;
 pub mod scorecard;
 pub mod sentiment;

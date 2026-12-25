@@ -61,7 +61,7 @@ pub enum Stance {
 }
 
 impl Stance {
-    fn from_sign(sign: i32) -> Self {
+    pub(crate) fn from_sign(sign: i32) -> Self {
         match sign {
             1.. => Self::Long,
             0 => Self::Flat,
