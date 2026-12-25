@@ -4,7 +4,6 @@
 
   let { desk }: { desk: Desk } = $props();
   const chart = $derived(desk.chart);
-  const strategy = $derived(desk.settings?.strategy);
   const cost = $derived(desk.settings?.instruments.find((i) => i.symbol === desk.symbol)?.cost_bps);
   const word = (row: (typeof desk.rows)[number]) => (row.vetoed ? "VETOED" : (row.action ?? ""));
 </script>
@@ -32,13 +31,14 @@
     <p class="muted empty">Nothing on the watchlist. Add instruments in Settings.</p>
   {/each}
   <span class="spacer"></span>
-  {#if chart && strategy}
+  {#if chart}
     <div class="ph inputs"><h2>Rule inputs · {chart.symbol}</h2></div>
     <div class="mono values">
-      <div class="kv"><span class="muted">SMA {strategy.fast}</span><span>{price(chart.fast.at(-1))}</span></div>
-      <div class="kv"><span class="muted">SMA {strategy.slow}</span><span>{price(chart.slow.at(-1))}</span></div>
-      <div class="kv"><span class="muted">RSI {strategy.rsi_period}</span><span>{chart.rsi.at(-1)?.toFixed(1) ?? "–"}</span></div>
-      <div class="kv"><span class="muted">ATR 14</span><span>{price(chart.atr, chart.fast.at(-1))}</span></div>
+      {#each chart.lines as line (line.name)}
+        <div class="kv"><span class="muted">{line.name}</span><span>{price(line.values.at(-1))}</span></div>
+      {/each}
+      <div class="kv"><span class="muted">RSI {chart.rsi_period}</span><span>{chart.rsi.at(-1)?.toFixed(1) ?? "–"}</span></div>
+      <div class="kv"><span class="muted">ATR 14</span><span>{price(chart.atr, chart.candles.at(-1)?.close)}</span></div>
       <div class="kv"><span class="muted">Cost</span><span>{cost ?? "–"} bps</span></div>
     </div>
   {/if}

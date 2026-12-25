@@ -48,11 +48,12 @@ pub struct Proposal {
 impl Proposal {
     /// What the rule says about the latest candle. The series must hold closed candles only.
     pub fn from_rule(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe) -> Result<Self, DomainError> {
+        plan.fits(timeframe)?;
         let needed = plan.warm_up() + 1;
         let (Some(last), true) = (series.last(), series.len() >= needed) else {
             return Err(DomainError::NotEnoughCandles { needed, have: series.len() });
         };
-        let stances = plan.stances(series, instrument.class.can_short());
+        let stances = plan.stances(series, timeframe, instrument.class.can_short());
         Ok(Self {
             symbol: instrument.symbol.clone(),
             timeframe,

@@ -3,11 +3,10 @@
 use crate::App;
 use chrono::{NaiveDateTime, Utc};
 use signaldesk_application::{
-    Agenda, AppError, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
+    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
     ports::{Draft, Secret, SignInStep},
 };
 use signaldesk_domain::{
-    backtest::Report,
     market::{Symbol, Timeframe},
     rules::Rules,
     schedule,
@@ -145,9 +144,15 @@ pub async fn backtest(
     timeframe: Timeframe,
     last: Option<usize>,
     rules: Option<Rules>,
-) -> Result<Report, Failure> {
+) -> Result<BacktestView, Failure> {
     let symbol = self::symbol(&symbol)?;
     work(&state, move |d| d.backtest(&symbol, timeframe, last, rules.as_ref())).await
+}
+
+/// Ready-made strategies to start from.
+#[tauri::command]
+pub fn presets() -> Vec<Rules> {
+    signaldesk_domain::rules::presets()
 }
 
 #[tauri::command]

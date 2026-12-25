@@ -15,12 +15,10 @@
   const tabs: [Tab, string][] = [["signal", "Signal"], ["news", "News"], ["chat", "Ask Claude"]];
   const show = $state({ sma: true, volume: true, rsi: true });
   const drawings = $derived(desk.drawings.filter((d) => d.shown).map((d) => d.drawing));
-  const strategy = $derived(desk.settings?.strategy);
+  const followed = $derived(desk.settings?.instruments.find((i) => i.symbol === desk.symbol)?.strategy ?? "");
   const market = $derived(desk.rows.find((r) => r.symbol === desk.symbol)?.class);
   const toggles = $derived(
-    strategy
-      ? ([["sma", `SMA ${strategy.fast}/${strategy.slow}`], ["volume", "Volume"], ["rsi", `RSI ${strategy.rsi_period}`]] as const)
-      : [],
+    [["sma", "Indicators"], ["volume", "Volume"], ["rsi", `RSI ${desk.chart?.rsi_period ?? 14}`]] as const,
   );
 </script>
 
@@ -36,17 +34,26 @@
     {#each toggles as [key, name] (key)}
       <button class="toggle" aria-pressed={show[key]} onclick={() => (show[key] = !show[key])}>{name}</button>
     {/each}
+    <span class="spacer"></span>
+    {#if desk.symbol}
+      <label class="muted">Strategy
+        <select disabled={desk.busy !== ""} value={followed} onchange={(e) => desk.follow(desk.symbol, e.currentTarget.value || null)}>
+          <option value="">Built-in trend rule</option>
+          {#each desk.settings?.strategies ?? [] as s (s.name)}<option>{s.name}</option>{/each}
+        </select>
+      </label>
+    {/if}
   </div>
   {#if desk.agenda}<NewsStrip agenda={desk.agenda} />{/if}
   <div class="chart">
-    {#if desk.chart && strategy}
+    {#if desk.chart}
       <Chart view={desk.chart} {drawings} show={{ sma: show.sma, volume: show.volume, rsi: show.rsi }} />
-      <Legend view={desk.chart} {strategy} sma={show.sma} rsi={show.rsi} />
+      <Legend view={desk.chart} sma={show.sma} rsi={show.rsi} />
     {:else}
       <p class="muted empty">No chart yet. Fetch candles, or turn on sample data in Settings.</p>
     {/if}
   </div>
-  {#if desk.chart && strategy && desk.tab !== "chat"}<SignalLog view={desk.chart} {strategy} />{/if}
+  {#if desk.chart && desk.tab !== "chat"}<SignalLog view={desk.chart} />{/if}
 </div>
 <aside aria-label="Inspector">
   <div class="tabs" role="tablist">
@@ -65,6 +72,8 @@
   .toolbar strong { font-size: 13px; }
   .market { text-transform: capitalize; }
   .rule { width: 1px; height: 18px; background: var(--line); }
+  .spacer { flex: 1; }
+  select { height: 24px; max-width: 260px; margin-left: 4px; color: var(--ink); }
   .tf { height: 24px; padding: 0 8px; }
   .tf[aria-pressed="true"] { background: var(--raised); font-weight: 600; }
   .toggle { height: 24px; padding: 0 8px; border-color: transparent; }

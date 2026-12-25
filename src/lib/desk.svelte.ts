@@ -3,7 +3,7 @@
 import type { Api } from "./api";
 import type * as T from "./types";
 
-export type Screen = "terminal" | "backtest" | "scorecard" | "settings";
+export type Screen = "terminal" | "strategies" | "backtest" | "scorecard" | "settings";
 export type Tab = "signal" | "news" | "chat";
 export interface Turn extends T.ChatTurn {
   /** What the answer added to the chart. */
@@ -14,7 +14,17 @@ export interface Drawn {
   shown: boolean;
 }
 
+/** A strategy being written. It stays while other screens are looked at. */
+export interface Editing {
+  rules: T.Rules;
+  /** The name it was saved under, or empty for a new one. */
+  saved: string;
+  /** What Claude said about it. */
+  notes: string;
+}
+
 export class Desk {
+  editing = $state<Editing | null>(null);
   screen = $state<Screen>("terminal");
   tab = $state<Tab>("signal");
   settings = $state<T.Settings | null>(null);
@@ -108,6 +118,49 @@ export class Desk {
     await this.attempt("Loading", async () => {
       await this.reload();
       this.report(problems);
+    });
+  }
+
+  /** Changes the settings and shows what follows from it. */
+  private async change(edit: (settings: T.Settings) => void): Promise<void> {
+    const settings = await this.api.settings();
+    edit(settings);
+    await this.api.saveSettings(settings);
+    await this.reload();
+  }
+
+  /** Has an instrument follow a strategy of the user's, or the built-in rule. */
+  async follow(symbol: string, strategy: string | null): Promise<void> {
+    await this.attempt("Changing the strategy", () =>
+      this.change((settings) => {
+        for (const i of settings.instruments) if (i.symbol === symbol) i.strategy = strategy;
+      }),
+    );
+  }
+
+  /** Whether it was saved. Instruments that follow it go on doing so under a new name. */
+  async saveStrategy(rules: T.Rules, was: string): Promise<boolean> {
+    let done = false;
+    await this.attempt("Saving the strategy", async () => {
+      await this.change((settings) => {
+        const at = settings.strategies.findIndex((s) => s.name === was);
+        if (was && at >= 0) settings.strategies[at] = rules;
+        else settings.strategies.push(rules);
+        for (const i of settings.instruments) if (was && i.strategy === was) i.strategy = rules.name;
+      });
+      done = true;
+    });
+    return done;
+  }
+
+  /** Those that followed it go back to the built-in rule. */
+  async deleteStrategy(name: string): Promise<void> {
+    await this.attempt("Deleting the strategy", async () => {
+      await this.change((settings) => {
+        settings.strategies = settings.strategies.filter((s) => s.name !== name);
+        for (const i of settings.instruments) if (i.strategy === name) i.strategy = null;
+      });
+      this.editing = null;
     });
   }
 

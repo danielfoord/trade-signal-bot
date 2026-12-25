@@ -18,7 +18,7 @@ pub use analyse::{Outcome, RunReport, describe};
 pub use chat::{ChatAnswer, ChatTurn};
 pub use error::{AppError, PortError};
 pub use news::{Agenda, Blackout};
-pub use views::{ChartView, JournalRow, Mark, ScorecardView, WatchRow};
+pub use views::{BacktestView, ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{
     Account, CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Exporter, Journal, MarketData, SampleData, Secrets, SentimentStore,

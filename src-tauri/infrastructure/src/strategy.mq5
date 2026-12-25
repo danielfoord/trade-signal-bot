@@ -16,6 +16,7 @@
 
 input bool Can_short = true;   // Allow short positions
 input bool Alerts    = true;   // Alert when the position changes
+input int  Hours_ahead = 7;     // Hours your broker's clock is ahead of New York, for rules about the trading day
 input int  Max_bars  = 5000;   // Bars to look at
 
 {LIBRARY}
@@ -72,6 +73,16 @@ int OnCalculate(const int rates_total,
    ArrayCopy(lows, low, 0, from, count);
    ArrayCopy(closes, close, 0, from, count);
 
+   int times[];
+   int session[];
+   bool over[];
+   ArrayResize(times, count);
+   ArrayResize(session, count);
+   ArrayResize(over, count);
+   for(int i = 0; i < count; i++)
+      times[i] = (int)(time[from + i] / 60) - Hours_ahead * 60;
+   sd_trading_day(times, PeriodSeconds() / 60, session, over);
+
    int parts[] = {{PARTS}};
    int left_kinds[] = {{LEFT_KINDS}};
    int left_periods[] = {{LEFT_PERIODS}};
@@ -83,7 +94,7 @@ int OnCalculate(const int rates_total,
    int stances[];
    ArrayResize(stances, count);
    sd_rules(opens, highs, lows, closes, parts, left_kinds, left_periods, left_numbers, comparisons,
-            right_kinds, right_periods, right_numbers, {STOP}, {TARGET}, Can_short, stances);
+            right_kinds, right_periods, right_numbers, {STOP}, {TARGET}, session, over, {DAY_TRADE}, Can_short, stances);
 
    for(int i = 1; i < count; i++)
    {

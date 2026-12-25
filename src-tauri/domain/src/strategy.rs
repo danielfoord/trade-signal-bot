@@ -3,7 +3,7 @@
 
 use crate::{
     DomainError, indicators,
-    market::Series,
+    market::{Series, Timeframe},
     portable::ma_crossover::ma_crossover,
     rules::{Operand, Rules},
 };
@@ -110,10 +110,18 @@ impl Plan<'_> {
         }
     }
 
-    pub fn stances(&self, series: &Series, can_short: bool) -> Vec<Stance> {
+    /// Whether candles of this length can show what it looks at.
+    pub fn fits(&self, timeframe: Timeframe) -> Result<(), DomainError> {
+        match self {
+            Self::BuiltIn(_) => Ok(()),
+            Self::Own(rules) => rules.fits(timeframe),
+        }
+    }
+
+    pub fn stances(&self, series: &Series, timeframe: Timeframe, can_short: bool) -> Vec<Stance> {
         match self {
             Self::BuiltIn(strategy) => strategy.stances(series, can_short),
-            Self::Own(rules) => rules.stances(series, can_short),
+            Self::Own(rules) => rules.stances(series, timeframe, can_short),
         }
     }
 

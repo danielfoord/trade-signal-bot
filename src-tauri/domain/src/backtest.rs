@@ -64,7 +64,7 @@ struct Position {
 
 /// Runs the rule over the candles from `from` on, starting with no position.
 pub fn run(series: &Series, plan: Plan, instrument: &Instrument, timeframe: Timeframe, from: usize) -> Report {
-    let stances = plan.stances(series, instrument.class.can_short());
+    let stances = plan.stances(series, timeframe, instrument.class.can_short());
     simulate(series, &stances, instrument, timeframe, from)
 }
 

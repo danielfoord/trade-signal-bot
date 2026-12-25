@@ -14,6 +14,38 @@ export interface Instrument {
   class: AssetClass;
   cost_bps: number;
   financing_bps: number;
+  /** The name of the user's strategy it follows. Without one it is the built-in rule. */
+  strategy?: string | null;
+}
+
+export type OperandKind = "number" | "open" | "high" | "low" | "close" | "sma" | "ema" | "rsi" | "highest_high" | "lowest_low" | "opening_high" | "opening_low";
+/** `value` goes with a number, and `period` with those that look at several bars, or minutes for the opening ones. */
+export interface Operand {
+  kind: OperandKind;
+  period?: number;
+  value?: number;
+}
+export type Comparison = "above" | "below" | "crosses_above" | "crosses_below";
+export interface Condition {
+  left: Operand;
+  is: Comparison;
+  right: Operand;
+}
+export type Part = "open_long" | "close_long" | "open_short" | "close_short";
+
+/** A strategy of the user's own. */
+export type Rules = Record<Part, Condition[]> & {
+  name: string;
+  /** In percent; zero is none. */
+  stop_pct: number;
+  target_pct: number;
+  /** One position a day at most, inside the New York session. */
+  day_trade: boolean;
+};
+
+export interface Draft {
+  rules: Rules;
+  notes: string;
 }
 
 export interface Settings {
@@ -26,6 +58,7 @@ export interface Settings {
   news_guard: { enabled: boolean; minutes_before: number; minutes_after: number; impacts: Impact[] };
   news_in_review: boolean;
   strategy: { fast: number; slow: number; rsi_period: number; rsi_max_long: number; rsi_min_short: number };
+  strategies: Rules[];
   instruments: Instrument[];
 }
 
@@ -85,6 +118,9 @@ export interface Trade {
 }
 
 export interface Backtest {
+  /** The strategy that was tested, and what it does in words. */
+  strategy: string;
+  rule: string[];
   stats: Stats;
   trades: Trade[];
   curve: { time: string; strategy_pct: number; buy_hold_pct: number; drawdown_pct: number }[];
@@ -102,8 +138,11 @@ export interface ChartView {
   symbol: string;
   timeframe: Timeframe;
   candles: Candle[];
-  fast: (number | null)[];
-  slow: (number | null)[];
+  /** The strategy the instrument follows, and what it does in words. */
+  strategy: string;
+  rule: string[];
+  lines: { name: string; values: (number | null)[] }[];
+  rsi_period: number;
   rsi: (number | null)[];
   atr: number | null;
   marks: Mark[];

@@ -1,6 +1,6 @@
 //! Reading only: the watchlist, a chart, a backtest and the scorecard.
 
-use crate::{AppError, ChartView, Desk, JournalRow, Mark, ScorecardView, WatchRow};
+use crate::{AppError, BacktestView, ChartView, Desk, JournalRow, Mark, ScorecardView, WatchRow};
 use signaldesk_domain::{
     DomainError, backtest, indicators,
     market::{Series, Symbol, Timeframe},
@@ -68,7 +68,7 @@ impl Desk {
         let candles = series.candles();
         let rsi = plan.rsi(&series);
         let atr = indicators::atr(candles, 14).last().copied().flatten();
-        let stances = plan.stances(&series, instrument.class.can_short());
+        let stances = plan.stances(&series, timeframe, instrument.class.can_short());
         let from = candles.len().saturating_sub(ON_CHART);
         let marks = (from.max(1)..candles.len())
             .filter(|&i| stances[i] != stances[i - 1])
@@ -119,7 +119,7 @@ impl Desk {
         timeframe: Timeframe,
         last: Option<usize>,
         draft: Option<&Rules>,
-    ) -> Result<backtest::Report, AppError> {
+    ) -> Result<BacktestView, AppError> {
         let settings = self.settings()?;
         let instrument = settings.instrument(symbol)?;
         let plan = match draft {
@@ -129,13 +129,15 @@ impl Desk {
             }
             None => settings.plan(instrument),
         };
+        plan.fits(timeframe)?;
         let series = self.series(&settings, instrument, timeframe)?;
         let warm_up = plan.warm_up();
         if series.len() <= warm_up {
             return Err(DomainError::NotEnoughCandles { needed: warm_up + 1, have: series.len() }.into());
         }
         let from = last.map_or(warm_up, |n| series.len().saturating_sub(n).max(warm_up));
-        Ok(backtest::run(&series, plan, instrument, timeframe, from))
+        let report = backtest::run(&series, plan, instrument, timeframe, from);
+        Ok(BacktestView { strategy: plan.name().to_owned(), rule: plan.sentences(), report })
     }
 
     pub fn scorecard(&self, horizon: usize) -> Result<ScorecardView, AppError> {
@@ -201,8 +203,8 @@ mod tests {
         let (desk, _) = desk(World::sample());
         let all = desk.backtest(&symbol(), Timeframe::D1, None, None).unwrap();
         let some = desk.backtest(&symbol(), Timeframe::D1, Some(100), None).unwrap();
-        assert!(all.stats.bars > some.stats.bars);
-        assert_eq!(some.stats.bars, 100);
+        assert!(all.report.stats.bars > some.report.stats.bars);
+        assert_eq!(some.report.stats.bars, 100);
     }
 
     #[test]

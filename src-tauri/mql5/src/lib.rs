@@ -288,6 +288,7 @@ fn expression(e: &Expr) -> Result<String> {
                 BinOp::Sub(_) => ("-", false),
                 BinOp::Mul(_) => ("*", false),
                 BinOp::Div(_) => ("/", false),
+                BinOp::Rem(_) => ("%", false),
                 BinOp::And(_) => ("&&", false),
                 BinOp::Or(_) => ("||", false),
                 BinOp::Eq(_) => ("==", false),
@@ -348,6 +349,7 @@ fn expression(e: &Expr) -> Result<String> {
 /// The files that make up `SignalDesk.mqh`, each after those it calls.
 const SOURCES: &[(&str, &str)] = &[
     ("indicators.rs", include_str!("../../domain/src/portable/indicators.rs")),
+    ("session.rs", include_str!("../../domain/src/portable/session.rs")),
     ("ma_crossover.rs", include_str!("../../domain/src/portable/ma_crossover.rs")),
     ("rules.rs", include_str!("../../domain/src/portable/rules.rs")),
 ];

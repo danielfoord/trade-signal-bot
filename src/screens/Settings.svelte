@@ -133,7 +133,7 @@
     </div>
     <div class="column">
       <section>
-        <div class="ph"><h2>Strategy</h2></div>
+        <div class="ph"><h2>Built-in rule and data</h2></div>
         <div class="box">
           <label class="field"><span class="muted">Timeframe</span>
             <select bind:value={draft.timeframe}>

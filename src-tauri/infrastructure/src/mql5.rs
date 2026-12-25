@@ -36,6 +36,7 @@ pub fn indicator(rules: &Rules) -> String {
         ("{RIGHT_NUMBERS}", list(&t.right_numbers, number)),
         ("{STOP}", number(&rules.stop_pct)),
         ("{TARGET}", number(&rules.target_pct)),
+        ("{DAY_TRADE}", rules.day_trade.to_string()),
         ("{WARM_UP}", rules.warm_up().to_string()),
         ("{LIBRARY}", LIBRARY.replace("\r\n", "\n").replace("#property strict\n", "")),
         ("{ABOUT}", about),

@@ -6,6 +6,20 @@ import type * as T from "./types";
 const DAY = 86_400_000;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 19);
 
+const BUILT_IN = "Built-in trend rule";
+const RULE = "Long while SMA(20) is above SMA(50), otherwise short, or flat for stocks";
+
+const breakout: T.Rules = {
+  name: "30-minute opening range breakout",
+  stop_pct: 0,
+  target_pct: 0,
+  day_trade: true,
+  open_long: [{ left: { kind: "close" }, is: "above", right: { kind: "opening_high", period: 30 } }],
+  close_long: [{ left: { kind: "close" }, is: "below", right: { kind: "opening_low", period: 30 } }],
+  open_short: [{ left: { kind: "close" }, is: "below", right: { kind: "opening_low", period: 30 } }],
+  close_short: [{ left: { kind: "close" }, is: "above", right: { kind: "opening_high", period: 30 } }],
+};
+
 export function fakeApi(now = Date.now()): Api {
   const candles: T.Candle[] = Array.from({ length: 160 }, (_, i) => {
     const at = (j: number) => 200 + 18 * Math.sin(j / 17) + 6 * Math.sin(j / 5) + j * 0.12;
@@ -25,6 +39,7 @@ export function fakeApi(now = Date.now()): Api {
     sample_data: true,
     news_guard: { enabled: true, minutes_before: 30, minutes_after: 30, impacts: ["high", "medium"] },
     news_in_review: true,
+    strategies: [],
     strategy: { fast: 20, slow: 50, rsi_period: 14, rsi_max_long: 70, rsi_min_short: 30 },
     instruments: [
       { symbol: "AAPL", class: "stock", cost_bps: 10, financing_bps: 0 },
@@ -32,6 +47,8 @@ export function fakeApi(now = Date.now()): Api {
       { symbol: "XAU/USD", class: "commodity", cost_bps: 3, financing_bps: 1.5 },
     ],
   };
+  const followed = (symbol: string) => settings.instruments.find((i) => i.symbol === symbol)?.strategy ?? BUILT_IN;
+  const described = (name: string) => [name === BUILT_IN ? RULE : "Sample description of the strategy"];
   const secrets = new Set<T.Secret>();
   let signedIn = false;
   const readings = new Map<string, T.Sentiment>();
@@ -113,8 +130,10 @@ export function fakeApi(now = Date.now()): Api {
       symbol,
       timeframe,
       candles,
-      fast: mean(20),
-      slow: mean(50),
+      strategy: followed(symbol),
+      rule: described(followed(symbol)),
+      lines: [{ name: "SMA(20)", values: mean(20) }, { name: "SMA(50)", values: mean(50) }],
+      rsi_period: 14,
       rsi: candles.map((_, i) => 50 + 18 * Math.sin(i / 9)),
       atr: 3.4,
       marks: [{ time: candles[120]!.time, action: "BUY", close: candles[120]!.close, rsi: 55, after_pct: 2.1 }],
@@ -122,7 +141,9 @@ export function fakeApi(now = Date.now()): Api {
       backtest: stats,
       sample: true,
     }),
-    backtest: async () => ({
+    backtest: async (symbol, _timeframe, _last, rules) => ({
+      strategy: rules?.name ?? followed(symbol),
+      rule: described(rules?.name ?? followed(symbol)),
       stats,
       trades: [
         {
@@ -138,6 +159,12 @@ export function fakeApi(now = Date.now()): Api {
       ],
       curve: candles.slice(50).map((c, i) => ({ time: c.time, strategy_pct: i * 0.08, buy_hold_pct: i * 0.05, drawdown_pct: -(i % 9) / 3 })),
     }),
+    presets: async () => [structuredClone(breakout)],
+    draftStrategy: async (wish, current) => ({
+      rules: { ...structuredClone(current ?? breakout), name: current?.name ?? "Sample draft", stop_pct: 3 },
+      notes: `Sample draft for “${wish}”. The 3% stop is made up.`,
+    }),
+    exportMql5: async (rules) => `/Downloads/${rules.name}.mq5`,
     scorecard: async (horizon) => ({
       card: { horizon, agreed: { count: 4, mean_pct: 1.2 }, disagreed: { count: 2, mean_pct: -0.3 } },
       conclusive: false,

@@ -48,7 +48,7 @@ pub(crate) fn snapshot(settings: &Settings, instrument: &Instrument, series: &Se
     let candles = series.candles();
     let last = series.last()?;
     let i = candles.len() - 1;
-    let stances = plan.stances(series, instrument.class.can_short());
+    let stances = plan.stances(series, timeframe, instrument.class.can_short());
     let recent = backtest::run(series, plan, instrument, timeframe, candles.len() * 7 / 10);
     Some(Snapshot {
         symbol: instrument.symbol.to_string(),

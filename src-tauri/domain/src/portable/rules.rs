@@ -58,8 +58,8 @@ pub fn operand(
 /// The stop and the target are in percent from the close that opened the position, judged at closes; 0 is none. After
 /// either, the same side opens again only once its conditions have stopped holding.
 ///
-/// `session` has the minutes from the session's start to each bar's, or -1 outside. With a `last_minute` it opens one
-/// position a session at most, and holds none from the bar that starts then; -1 is none.
+/// `session` and `over` are those of `trading_day`. A `day_trade` opens one position a session at most, and holds none
+/// where it is `over`.
 pub fn rules(
     opens: &[f64],
     highs: &[f64],
@@ -76,7 +76,8 @@ pub fn rules(
     stop_pct: f64,
     target_pct: f64,
     session: &[i32],
-    last_minute: i32,
+    over: &[bool],
+    day_trade: bool,
     can_short: bool,
     out: &mut [i32],
 ) {
@@ -100,7 +101,8 @@ pub fn rules(
     let mut right: Vec<f64> = vec![0.0; len];
     for c in 0..parts.len() {
         let left_ready: usize = operand(left_kinds[c], left_periods[c], left_numbers[c], opens, highs, lows, closes, session, &mut left);
-        let right_ready: usize = operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, &mut right);
+        let right_ready: usize =
+            operand(right_kinds[c], right_periods[c], right_numbers[c], opens, highs, lows, closes, session, &mut right);
         for i in 0..len {
             let mut holds: bool = false;
             // An opening range that isn't there yet is zero.
@@ -138,8 +140,7 @@ pub fn rules(
         if i == 0 || session[i] < 0 || session[i] <= session[i - 1] {
             opened = false;
         }
-        let over: bool = last_minute >= 0 && (session[i] < 0 || session[i] >= last_minute);
-        let may_open: bool = !over && !(last_minute >= 0 && opened);
+        let may_open: bool = !day_trade || (!over[i] && !opened);
         if (stopped == 1 && !open_long[i]) || (stopped == -1 && !open_short[i]) {
             stopped = 0;
         }
@@ -148,7 +149,7 @@ pub fn rules(
             if (stop_pct > 0.0 && gain_pct <= -stop_pct) || (target_pct > 0.0 && gain_pct >= target_pct) {
                 stopped = current;
                 current = 0;
-            } else if over || (current == 1 && close_long[i]) || (current == -1 && close_short[i]) {
+            } else if (day_trade && over[i]) || (current == 1 && close_long[i]) || (current == -1 && close_short[i]) {
                 current = 0;
             }
         }

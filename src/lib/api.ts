@@ -14,7 +14,14 @@ export interface Api {
   fetchAndAnalyse(timeframe: T.Timeframe): Promise<T.Run>;
   watchlist(): Promise<T.WatchRow[]>;
   chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;
-  backtest(symbol: string, timeframe: T.Timeframe, last: number | null): Promise<T.Backtest>;
+  /** `rules` is a strategy to try; without one it is the one the instrument follows. */
+  backtest(symbol: string, timeframe: T.Timeframe, last: number | null, rules: T.Rules | null): Promise<T.Backtest>;
+  /** Ready-made strategies to start from. */
+  presets(): Promise<T.Rules[]>;
+  /** Claude turns words into a strategy, or changes the `current` one. Nothing is saved. */
+  draftStrategy(wish: string, current: T.Rules | null): Promise<T.Draft>;
+  /** Writes an indicator for MetaTrader 5 and gives the file. */
+  exportMql5(rules: T.Rules): Promise<string>;
   scorecard(horizon: number): Promise<T.Scorecard>;
   /** `onReply` gets the reply so far each time there is more of it. */
   ask(symbol: string, timeframe: T.Timeframe, history: T.ChatTurn[], question: string, onReply: (reply: string) => void): Promise<T.ChatAnswer>;

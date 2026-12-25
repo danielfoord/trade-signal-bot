@@ -56,7 +56,7 @@ mod tests {
         assert_ne!(after.marks, before.marks);
         assert_eq!(desk.chart(&second, Timeframe::D1).unwrap().strategy, before.strategy);
         let own = desk.backtest(&first, Timeframe::D1, None, None).unwrap();
-        assert_eq!(own.stats, after.backtest);
+        assert_eq!(own.report.stats, after.backtest);
         assert_ne!(own, desk.backtest(&second, Timeframe::D1, None, None).unwrap());
         // A draft can be tried on an instrument that follows something else.
         assert_eq!(own, desk.backtest(&second, Timeframe::D1, None, Some(&buy_and_stop())).unwrap());

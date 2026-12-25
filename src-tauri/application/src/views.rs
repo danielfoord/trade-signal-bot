@@ -3,7 +3,7 @@
 use chrono::NaiveDateTime;
 use serde::Serialize;
 use signaldesk_domain::{
-    backtest::Stats,
+    backtest::{Report, Stats},
     market::{AssetClass, Candle},
     scorecard::Scorecard,
     signal::{Action, Signal},
@@ -50,6 +50,15 @@ pub struct ChartView {
     pub signal: Option<Signal>,
     pub backtest: Stats,
     pub sample: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BacktestView {
+    /// The strategy that was tested, and what it does in words.
+    pub strategy: String,
+    pub rule: Vec<String>,
+    #[serde(flatten)]
+    pub report: Report,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

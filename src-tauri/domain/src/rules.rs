@@ -2,8 +2,9 @@
 
 use crate::{
     DomainError,
-    market::{Candle, Series},
+    market::{Candle, Series, Timeframe},
     portable::rules::{operand, rules},
+    session,
     strategy::Stance,
 };
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,13 @@ pub enum Operand {
     LowestLow {
         period: usize,
     },
+    /// Of the first so many minutes of the New York session, once they are over.
+    OpeningHigh {
+        period: usize,
+    },
+    OpeningLow {
+        period: usize,
+    },
 }
 
 impl Operand {
@@ -57,6 +65,16 @@ impl Operand {
             Self::Rsi { period } => (7, period, 0.0),
             Self::HighestHigh { period } => (8, period, 0.0),
             Self::LowestLow { period } => (9, period, 0.0),
+            Self::OpeningHigh { period } => (10, period, 0.0),
+            Self::OpeningLow { period } => (11, period, 0.0),
+        }
+    }
+
+    /// The minutes of an opening range.
+    fn opening(self) -> Option<usize> {
+        match self {
+            Self::OpeningHigh { period } | Self::OpeningLow { period } => Some(period),
+            _ => None,
         }
     }
 
@@ -65,8 +83,9 @@ impl Operand {
         let (kind, period, number) = self.parts();
         let [opens, highs, lows, closes] = prices(series);
         let mut out = vec![0.0; series.len()];
-        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &mut out);
-        out.into_iter().enumerate().map(|(i, v)| (i >= ready).then_some(v)).collect()
+        let ready = operand(kind, period, number, &opens, &highs, &lows, &closes, &session::of(series, Timeframe::M15).0, &mut out);
+        // An opening range that isn't there is zero.
+        out.into_iter().enumerate().map(|(i, v)| (i >= ready && (kind < 10 || v > 0.0)).then_some(v)).collect()
     }
 }
 
@@ -89,6 +108,8 @@ impl fmt::Display for Operand {
             Self::Rsi { period } => write!(f, "RSI({period})"),
             Self::HighestHigh { period } => write!(f, "highest high of the last {period} bars"),
             Self::LowestLow { period } => write!(f, "lowest low of the last {period} bars"),
+            Self::OpeningHigh { period } => write!(f, "high of the first {period} minutes"),
+            Self::OpeningLow { period } => write!(f, "low of the first {period} minutes"),
         }
     }
 }
@@ -130,6 +151,9 @@ pub struct Rules {
     pub stop_pct: f64,
     #[serde(default)]
     pub target_pct: f64,
+    /// One position a day at most, opened and closed within the New York session.
+    #[serde(default)]
+    pub day_trade: bool,
     /// All of these have to hold to open.
     #[serde(default)]
     pub open_long: Vec<Condition>,
@@ -173,7 +197,7 @@ impl Rules {
             return fail("the stop is 0 to under 100 percent, and the target 0 to 1000");
         }
         for (opens, closes) in [(&self.open_long, &self.close_long), (&self.open_short, &self.close_short)] {
-            if !opens.is_empty() && closes.is_empty() && self.stop_pct == 0.0 && self.target_pct == 0.0 {
+            if !opens.is_empty() && closes.is_empty() && !self.day_trade && self.stop_pct == 0.0 && self.target_pct == 0.0 {
                 return fail("each side it opens needs a way out: a closing condition, a stop or a target");
             }
         }
@@ -205,7 +229,15 @@ impl Rules {
     pub(crate) fn on_the_price(&self) -> Vec<Operand> {
         let mut found = Vec::new();
         for o in self.operands() {
-            let drawn = matches!(o, Operand::Sma { .. } | Operand::Ema { .. } | Operand::HighestHigh { .. } | Operand::LowestLow { .. });
+            let drawn = matches!(
+                o,
+                Operand::Sma { .. }
+                    | Operand::Ema { .. }
+                    | Operand::HighestHigh { .. }
+                    | Operand::LowestLow { .. }
+                    | Operand::OpeningHigh { .. }
+                    | Operand::OpeningLow { .. }
+            );
             if drawn && !found.contains(&o) {
                 found.push(o);
             }
@@ -232,6 +264,9 @@ impl Rules {
         if self.stop_pct > 0.0 {
             said.push(format!("Stop out at a close {}% against the position", self.stop_pct));
         }
+        if self.day_trade {
+            said.push("One trade a day at most, closed before the New York session ends".into());
+        }
         if self.target_pct > 0.0 {
             said.push(format!("Take profit at a close {}% in its favour", self.target_pct));
         }
@@ -240,7 +275,17 @@ impl Rules {
 
     /// The candles needed before every condition can be judged.
     pub fn warm_up(&self) -> usize {
-        self.operands().map(|side| side.parts().1).max().unwrap_or(1) + 1
+        self.operands().filter(|o| o.opening().is_none()).map(|side| side.parts().1).max().unwrap_or(1) + 1
+    }
+
+    /// Whether candles of this length can show what it looks at.
+    pub fn fits(&self, timeframe: Timeframe) -> Result<(), DomainError> {
+        let bar = timeframe.duration().num_minutes() as usize;
+        let range = self.operands().filter_map(Operand::opening).all(|minutes| minutes % bar == 0);
+        if range && (!self.day_trade || bar <= 60) {
+            return Ok(());
+        }
+        Err(DomainError::InvalidStrategy("it follows the trading day, so it needs shorter candles: use 15m"))
     }
 
     pub fn table(&self) -> Table {
@@ -262,8 +307,9 @@ impl Rules {
     }
 
     /// The position to hold, decided at each candle's close.
-    pub fn stances(&self, series: &Series, can_short: bool) -> Vec<Stance> {
+    pub fn stances(&self, series: &Series, timeframe: Timeframe, can_short: bool) -> Vec<Stance> {
         let [opens, highs, lows, closes] = prices(series);
+        let (session, over) = session::of(series, timeframe);
         let t = self.table();
         let mut signs = vec![0; series.len()];
         rules(
@@ -281,11 +327,56 @@ impl Rules {
             &t.right_numbers,
             self.stop_pct,
             self.target_pct,
+            &session,
+            &over,
+            self.day_trade,
             can_short,
             &mut signs,
         );
         signs.into_iter().map(Stance::from_sign).collect()
     }
+}
+
+/// Strategies to start from.
+pub fn presets() -> Vec<Rules> {
+    use Comparison::{Above, Below, CrossesAbove, CrossesBelow};
+    use Operand::*;
+    let when = |left, is, right| vec![Condition { left, is, right }];
+    let number = |value| Number { value };
+    vec![
+        Rules {
+            name: "30-minute opening range breakout".into(),
+            day_trade: true,
+            open_long: when(Close, Above, OpeningHigh { period: 30 }),
+            close_long: when(Close, Below, OpeningLow { period: 30 }),
+            open_short: when(Close, Below, OpeningLow { period: 30 }),
+            close_short: when(Close, Above, OpeningHigh { period: 30 }),
+            ..Rules::default()
+        },
+        Rules {
+            name: "Average crossover".into(),
+            open_long: when(Ema { period: 20 }, CrossesAbove, Ema { period: 50 }),
+            close_long: when(Ema { period: 20 }, CrossesBelow, Ema { period: 50 }),
+            open_short: when(Ema { period: 20 }, CrossesBelow, Ema { period: 50 }),
+            close_short: when(Ema { period: 20 }, CrossesAbove, Ema { period: 50 }),
+            ..Rules::default()
+        },
+        Rules {
+            name: "20-bar breakout".into(),
+            open_long: when(Close, Above, HighestHigh { period: 20 }),
+            close_long: when(Close, Below, LowestLow { period: 10 }),
+            open_short: when(Close, Below, LowestLow { period: 20 }),
+            close_short: when(Close, Above, HighestHigh { period: 10 }),
+            ..Rules::default()
+        },
+        Rules {
+            name: "RSI dip in an uptrend".into(),
+            stop_pct: 5.0,
+            open_long: [when(Rsi { period: 14 }, Below, number(35.0)), when(Close, Above, Sma { period: 200 })].concat(),
+            close_long: when(Rsi { period: 14 }, Above, number(60.0)),
+            ..Rules::default()
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -317,39 +408,39 @@ mod tests {
     #[test]
     fn it_opens_when_all_hold_and_closes_when_any_does() {
         let s = series(&[9.0, 11.0, 9.0, 7.0, 11.0]);
-        assert_eq!(simple().stances(&s, true), [Flat, Long, Long, Flat, Long]);
+        assert_eq!(simple().stances(&s, Timeframe::D1, true), [Flat, Long, Long, Flat, Long]);
         let mut both = simple();
         both.open_long.extend(when(Close, Above, number(12.0)));
-        assert_eq!(both.stances(&s, true), [Flat; 5]);
+        assert_eq!(both.stances(&s, Timeframe::D1, true), [Flat; 5]);
         let mut either = simple();
         either.close_long.extend(when(Close, Below, number(10.0)));
-        assert_eq!(either.stances(&s, true), [Flat, Long, Flat, Flat, Long]);
+        assert_eq!(either.stances(&s, Timeframe::D1, true), [Flat, Long, Flat, Flat, Long]);
     }
 
     #[test]
     fn a_stop_or_target_waits_for_a_fresh_signal() {
         let stopped = Rules { stop_pct: 10.0, ..simple() };
-        assert_eq!(stopped.stances(&series(&[20.0, 17.0, 18.0, 9.0, 11.0]), true), [Long, Flat, Flat, Flat, Long]);
+        assert_eq!(stopped.stances(&series(&[20.0, 17.0, 18.0, 9.0, 11.0]), Timeframe::D1, true), [Long, Flat, Flat, Flat, Long]);
         let reached = Rules { target_pct: 10.0, ..simple() };
-        assert_eq!(reached.stances(&series(&[20.0, 21.0, 22.5, 23.0]), true), [Long, Long, Flat, Flat]);
+        assert_eq!(reached.stances(&series(&[20.0, 21.0, 22.5, 23.0]), Timeframe::D1, true), [Long, Long, Flat, Flat]);
     }
 
     #[test]
     fn a_short_gains_as_the_price_falls_and_stocks_have_none() {
         let short =
             Rules { open_short: when(Close, Below, number(100.0)), stop_pct: 10.0, target_pct: 20.0, name: "S".into(), ..Rules::default() };
-        assert_eq!(short.stances(&series(&[50.0, 45.0, 39.0]), true), [Short, Short, Flat]);
-        assert_eq!(short.stances(&series(&[50.0, 56.0]), true), [Short, Flat]);
-        assert_eq!(short.stances(&series(&[50.0, 45.0, 39.0]), false), [Flat; 3]);
+        assert_eq!(short.stances(&series(&[50.0, 45.0, 39.0]), Timeframe::D1, true), [Short, Short, Flat]);
+        assert_eq!(short.stances(&series(&[50.0, 56.0]), Timeframe::D1, true), [Short, Flat]);
+        assert_eq!(short.stances(&series(&[50.0, 45.0, 39.0]), Timeframe::D1, false), [Flat; 3]);
     }
 
     #[test]
     fn a_breakout_and_a_cross_look_at_the_bars_before() {
         // A fixture's high is one above its close.
         let breakout = Rules { open_long: when(Close, Above, HighestHigh { period: 2 }), ..simple() };
-        assert_eq!(breakout.stances(&series(&[20.0, 20.0, 20.5, 25.0]), true), [Flat, Flat, Flat, Long]);
+        assert_eq!(breakout.stances(&series(&[20.0, 20.0, 20.5, 25.0]), Timeframe::D1, true), [Flat, Flat, Flat, Long]);
         let cross = Rules { open_long: when(Close, CrossesAbove, number(10.0)), ..simple() };
-        assert_eq!(cross.stances(&series(&[11.0, 12.0, 9.0, 11.0]), true), [Flat, Flat, Flat, Long]);
+        assert_eq!(cross.stances(&series(&[11.0, 12.0, 9.0, 11.0]), Timeframe::D1, true), [Flat, Flat, Flat, Long]);
     }
 
     fn rich() -> Rules {
@@ -357,6 +448,7 @@ mod tests {
             name: "Rich".into(),
             stop_pct: 4.0,
             target_pct: 9.0,
+            day_trade: false,
             open_long: [when(Ema { period: 5 }, Above, Sma { period: 20 }), when(Rsi { period: 14 }, Below, number(70.0))].concat(),
             close_long: when(Close, CrossesBelow, LowestLow { period: 10 }),
             open_short: when(Ema { period: 5 }, CrossesBelow, Sma { period: 20 }),
@@ -367,13 +459,67 @@ mod tests {
     #[test]
     fn a_later_candle_never_changes_an_earlier_stance() {
         let all = wave(300);
-        let full = rich().stances(&all, true);
+        let full = rich().stances(&all, Timeframe::D1, true);
         assert!(full.contains(&Long) && full.contains(&Short));
         for n in [1, 21, 50, 137, 299] {
-            assert_eq!(rich().stances(&Series::new(all.candles()[..n].to_vec()), true), full[..n]);
+            assert_eq!(rich().stances(&Series::new(all.candles()[..n].to_vec()), Timeframe::D1, true), full[..n]);
         }
-        assert!(rich().stances(&Series::default(), true).is_empty());
+        assert!(rich().stances(&Series::default(), Timeframe::D1, true).is_empty());
         assert_eq!(rich().warm_up(), 21);
+    }
+
+    /// Two summer sessions of 15-minute bars that stay near 100, apart from the closes given by day and bar.
+    fn sessions(closes: &[(usize, usize, f64)]) -> Series {
+        let open = chrono::NaiveDate::from_ymd_opt(2026, 7, 1).unwrap().and_hms_opt(13, 30, 0).unwrap();
+        let bars = (0..2).flat_map(|day| (0..26).map(move |bar| (day, bar)));
+        Series::new(
+            bars.map(|(day, bar)| {
+                let close = closes.iter().find(|c| (c.0, c.1) == (day, bar)).map_or(100.0, |c| c.2);
+                let time = open + chrono::TimeDelta::days(day as i64) + chrono::TimeDelta::minutes(15 * bar as i64);
+                Candle::new(time, 100.0, close.max(101.0), close.min(99.0), close).unwrap()
+            })
+            .collect(),
+        )
+    }
+
+    /// The bars at which the position changes, and to what.
+    fn turns(stances: &[Stance]) -> Vec<(usize, Stance)> {
+        (0..stances.len()).filter(|&i| stances[i] != if i == 0 { Flat } else { stances[i - 1] }).map(|i| (i, stances[i])).collect()
+    }
+
+    #[test]
+    fn an_opening_range_breakout_trades_once_a_day_and_never_overnight() {
+        let orb = &presets()[0];
+        // The range is 99 to 101. The first close above it comes in bar 5, and bar 1 is still part of the range.
+        let held = orb.stances(&sessions(&[(0, 5, 102.0), (0, 9, 103.0)]), Timeframe::M15, true);
+        // Decided at the close of the last bar but one, so that it is filled within the session.
+        assert_eq!(turns(&held), [(5, Long), (24, Flat)]);
+        // Out through the other side, and nothing more that day; the next day starts afresh.
+        let failed = orb.stances(&sessions(&[(0, 5, 102.0), (0, 8, 98.0), (0, 12, 102.0), (1, 3, 98.0)]), Timeframe::M15, true);
+        assert_eq!(turns(&failed), [(5, Long), (8, Flat), (26 + 3, Short), (26 + 24, Flat)]);
+        // Stocks are never short, and nothing opens too late to be closed.
+        assert_eq!(turns(&orb.stances(&sessions(&[(0, 5, 98.0), (1, 24, 102.0)]), Timeframe::M15, false)), []);
+        // A close beyond the opening bars' own range widens it.
+        let wide = OpeningHigh { period: 30 }.values(&sessions(&[(0, 1, 104.0)]));
+        assert_eq!((wide[1], wide[2], wide[25], wide[26], wide[28]), (None, Some(104.0), Some(104.0), None, Some(101.0)));
+        // Without its first bar a day has no range.
+        let late = Series::new(sessions(&[(0, 5, 102.0)]).candles()[1..26].to_vec());
+        assert_eq!(turns(&orb.stances(&late, Timeframe::M15, true)), []);
+    }
+
+    #[test]
+    fn a_strategy_for_the_day_needs_short_candles() {
+        let orb = &presets()[0];
+        assert!(orb.fits(Timeframe::M15).is_ok());
+        assert!([Timeframe::H1, Timeframe::D1].iter().all(|t| orb.fits(*t).is_err()));
+        assert!(simple().fits(Timeframe::W1).is_ok());
+        assert_eq!(orb.warm_up(), 2);
+    }
+
+    #[test]
+    fn the_ready_made_ones_make_sense() {
+        assert_eq!(presets().len(), 4);
+        assert!(presets().iter().all(|p| p.validate().is_ok()));
     }
 
     #[test]
