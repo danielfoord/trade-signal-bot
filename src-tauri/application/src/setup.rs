@@ -2,7 +2,7 @@
 
 use crate::{
     AppError, Desk,
-    ports::{Credential, Secret},
+    ports::{Credential, Secret, SignInStep},
 };
 use signaldesk_domain::{
     market::{Instrument, Series, Timeframe},
@@ -38,8 +38,8 @@ impl Desk {
         Ok(self.account.credential()?.is_some())
     }
 
-    pub fn sign_in(&self) -> Result<(), AppError> {
-        Ok(self.account.sign_in()?)
+    pub fn sign_in(&self, on_step: &mut dyn FnMut(SignInStep)) -> Result<(), AppError> {
+        Ok(self.account.sign_in(on_step)?)
     }
 
     pub fn sign_out(&self) -> Result<(), AppError> {

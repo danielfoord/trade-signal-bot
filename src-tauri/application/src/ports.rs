@@ -66,12 +66,22 @@ pub enum Credential {
     SignIn(String),
 }
 
+/// How far a sign-in is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInStep {
+    /// Fetching the sign-in tool, which only happens the first time. In percent, if the size is known.
+    Downloading(Option<u64>),
+    /// Waiting for the user to finish in the browser.
+    InBrowser,
+}
+
 /// The user's Claude account.
 pub trait Account: Send + Sync {
     /// None if not signed in.
     fn credential(&self) -> Result<Option<Credential>, PortError>;
     /// Opens the browser and waits for the user to finish there.
-    fn sign_in(&self) -> Result<(), PortError>;
+    fn sign_in(&self, on_step: &mut dyn FnMut(SignInStep)) -> Result<(), PortError>;
     fn sign_out(&self) -> Result<(), PortError>;
 }
 

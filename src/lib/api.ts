@@ -8,7 +8,7 @@ export interface Api {
   secretsSet(): Promise<[T.Secret, boolean][]>;
   setSecret(secret: T.Secret, value: string): Promise<void>;
   signedIn(): Promise<boolean>;
-  signIn(): Promise<void>;
+  signIn(onStep: (step: T.SignInStep) => void): Promise<void>;
   signOut(): Promise<void>;
   fetchAndAnalyse(): Promise<T.Run>;
   watchlist(): Promise<T.WatchRow[]>;

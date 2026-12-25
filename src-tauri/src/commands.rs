@@ -2,7 +2,10 @@
 
 use crate::App;
 use chrono::{NaiveDateTime, Utc};
-use signaldesk_application::{Agenda, AppError, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow, ports::Secret};
+use signaldesk_application::{
+    Agenda, AppError, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
+    ports::{Secret, SignInStep},
+};
 use signaldesk_domain::{
     backtest::Report,
     market::{Symbol, Timeframe},
@@ -96,8 +99,8 @@ pub async fn signed_in(state: State<'_, App>) -> Result<bool, Failure> {
 }
 
 #[tauri::command]
-pub async fn sign_in(state: State<'_, App>) -> Result<(), Failure> {
-    work(&state, |d| d.sign_in()).await
+pub async fn sign_in(state: State<'_, App>, on_step: Channel<SignInStep>) -> Result<(), Failure> {
+    work(&state, move |d| d.sign_in(&mut |step| drop(on_step.send(step)))).await
 }
 
 #[tauri::command]

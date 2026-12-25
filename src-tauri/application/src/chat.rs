@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn what_does_not_fit_the_chart_is_left_out() {
         let (desk, world) = desk(World::buying());
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         let level = |price| DrawingRequest { label: "L".into(), shape: Shape::Level { price } };
         let mut asked = vec![level(1e9)];
         asked.extend((0..13).map(|_| level(150.0)));
@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn only_the_last_turns_go_along() {
         let (desk, world) = desk(World::buying());
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         let turns: Vec<_> = (0..15).map(|i| ChatTurn { question: i.to_string(), reply: "r".into() }).collect();
         desk.ask(&symbol(), Timeframe::D1, &turns, "q", &mut |_| {}).unwrap();
         assert_eq!(world.history_length(), 10);

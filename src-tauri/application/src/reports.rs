@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn the_scorecard_lists_what_claude_reviewed() {
         let (desk, _) = desk(World::buying());
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         desk.analyse(true).unwrap();
         let view = desk.scorecard(0).unwrap();
         assert_eq!((view.rows.len(), view.card.horizon, view.conclusive), (1, 1, false));
