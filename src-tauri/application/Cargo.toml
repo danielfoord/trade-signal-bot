@@ -1,0 +1,16 @@
+[package]
+name = "signaldesk-application"
+version = "0.0.0"
+description = "What Signal Desk does, and the ports it needs for that"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# No adapters here: see src/ports.rs.
+[dependencies]
+signaldesk-domain.workspace = true
+chrono.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

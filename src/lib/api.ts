@@ -1,0 +1,26 @@
+// Everything the page asks of the program. `tauri.ts` is the real one and `fake.ts` stands in for tests and a browser.
+
+import type * as T from "./types";
+
+export interface Api {
+  settings(): Promise<T.Settings>;
+  saveSettings(settings: T.Settings): Promise<void>;
+  secretsSet(): Promise<[T.Secret, boolean][]>;
+  setSecret(secret: T.Secret, value: string): Promise<void>;
+  fetchAndAnalyse(): Promise<T.Run>;
+  watchlist(): Promise<T.WatchRow[]>;
+  chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;
+  backtest(symbol: string, timeframe: T.Timeframe, last: number | null): Promise<T.Backtest>;
+  scorecard(horizon: number): Promise<T.Scorecard>;
+  ask(symbol: string, timeframe: T.Timeframe, history: T.ChatTurn[], question: string): Promise<T.ChatAnswer>;
+  agenda(symbol: string): Promise<T.Agenda>;
+  sentiment(symbol: string, again: boolean): Promise<T.Sentiment>;
+  lastSentiment(symbol: string): Promise<T.Sentiment | null>;
+  nextRun(): Promise<string | null>;
+  openLink(url: string): Promise<void>;
+  onRunFinished(then: () => void): Promise<() => void>;
+  aboutUpdates(): Promise<T.About>;
+  setAutoUpdate(auto: boolean): Promise<void>;
+  checkUpdate(asked: boolean): Promise<T.Update | null>;
+  installUpdate(progress: (percent: number | null) => void): Promise<void>;
+}

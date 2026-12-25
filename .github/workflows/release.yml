@@ -1,0 +1,197 @@
+name: Release
+
+# One button makes a release: Run workflow, on main, or `devbox run release`. It takes the next version from the
+# commit messages (git-cliff, cliff.toml), builds and tests the app for every system, and only then publishes the
+# release, with its tag, its files and what is new. If anything fails, nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 1.0.0. Empty takes the next one from the commits.
+        default: ""
+      only_try:
+        description: Only try it. Builds everything and publishes nothing.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.only_try && github.ref || 'main' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - if: ${{ !inputs.only_try && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "error: a release is made from main"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every tag: what is new counts from the release before.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: ${{ !inputs.only_try }}
+        run: node scripts/updates.mjs check
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      # The same git-cliff as in devbox.json.
+      - id: next
+        run: |
+          curl -fsSL --retry 3 -o cliff.tar.gz "https://github.com/orhun/git-cliff/releases/download/v$VERSION/git-cliff-$VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$SHA256  cliff.tar.gz" | sha256sum --check
+          tar xzf cliff.tar.gz --strip-components=1 "git-cliff-$VERSION/git-cliff"
+          next="$(PATH="$PWD:$PATH" node scripts/version.mjs next "$ASKED")"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          ./git-cliff --unreleased --tag "v$next" --strip header --output changes.md
+          tee -a "$GITHUB_STEP_SUMMARY" < changes.md
+        env:
+          VERSION: 2.13.1
+          SHA256: 9a1263f24e59a2f508c7b3d3283c9dea94a8bf697f96dbc18cc783cac6284546
+          ASKED: ${{ inputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changes
+          path: changes.md
+          retention-days: 7
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-latest
+            # One app for Apple silicon and Intel.
+            target: universal-apple-darwin
+            rust: aarch64-apple-darwin x86_64-apple-darwin
+            bundles: app,dmg
+            program: bundle/macos/Signal Desk.app/Contents/MacOS/signal-desk
+          - name: windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust: x86_64-pc-windows-msvc
+            bundles: nsis
+            program: signal-desk.exe
+          - name: linux
+            # The oldest one, so that the app also runs on older distributions.
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+            program: signal-desk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: src-tauri/target/${{ matrix.target }}/release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils xvfb imagemagick libfuse2
+      - run: rustup target add ${{ matrix.rust }}
+      # The version is only written here: main has 0.0.0.
+      - run: node scripts/version.mjs set "$VERSION"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+      - run: npm ci
+      - run: npm run test:unit
+      - run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
+      - run: node scripts/licences.mjs LICENSES.txt ${{ matrix.rust }}
+      - run: |
+          # Only a release gets the real key. Anything else is signed with one that is thrown away.
+          echo '{}' > trial.json
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=trial
+            npx tauri signer generate --ci -p trial -w trial.key > /dev/null
+            TAURI_SIGNING_PRIVATE_KEY="$(cat trial.key)"
+            export TAURI_SIGNING_PRIVATE_KEY
+            echo "{\"plugins\":{\"updater\":{\"pubkey\":\"$(cat trial.key.pub)\"}}}" > trial.json
+          fi
+          npx tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/release.conf.json --config trial.json -- --locked
+          # Deeper down are the packagers' own tools.
+          find "$OUT/bundle" -mindepth 2 -maxdepth 2 -type f \( -name '*.app.tar.gz' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) | while read -r file; do
+            [ -f "$file.sig" ] || { echo "error: $file isn't signed"; exit 1; }
+          done
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ !inputs.only_try && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - if: runner.os == 'macOS'
+        run: scripts/check-macos-links.sh "$OUT/signal-desk"
+      - name: Start the app
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1440x900x24"' || '' }} node scripts/smoke.mjs "$OUT"/"${{ matrix.program }}" "screen-${{ matrix.name }}.png"
+      - run: |
+          mkdir release
+          find "$OUT/bundle" -mindepth 2 -maxdepth 2 -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} release/ \;
+          for f in release/*\ *; do [ -e "$f" ] && mv "$f" "${f// /-}"; done
+          ls -l release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screen-${{ matrix.name }}
+          path: screen-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    if: ${{ !inputs.only_try }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changes
+      # The release appears with all of its files, as the latest one, which installed apps then offer. It goes to a
+      # repository of its own that anyone can read, because this one is private and the app has no key to it.
+      - run: |
+          node scripts/updates.mjs list "$TAG" release < changes.md
+          (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$TAG" release/* --repo "$RELEASES_REPO" --title "Signal Desk ${TAG#v}" --notes-file changes.md --latest
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: danielfoord/signal-desk-releases
+          TAG: v${{ needs.version.outputs.version }}
+      # The tag here is what the next release counts from.
+      - run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}

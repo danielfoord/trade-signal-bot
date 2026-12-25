@@ -1,0 +1,153 @@
+//! One command for each use case. They only turn words from the page into domain types and back.
+
+use crate::App;
+use chrono::{NaiveDateTime, Utc};
+use signaldesk_application::{Agenda, AppError, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow, ports::Secret};
+use signaldesk_domain::{
+    backtest::Report,
+    market::{Symbol, Timeframe},
+    schedule,
+    sentiment::Sentiment,
+    settings::Settings,
+};
+use tauri::State;
+
+/// An error as the page shows it.
+pub type Failure = String;
+
+/// Files and the network are slow, so the work leaves the window's thread.
+async fn work<T: Send + 'static>(
+    state: &State<'_, App>,
+    job: impl FnOnce(&Desk) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, Failure> {
+    let desk = state.desk.clone();
+    tauri::async_runtime::spawn_blocking(move || job(&desk).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+fn symbol(text: &str) -> Result<Symbol, Failure> {
+    Symbol::new(text).map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct Problem {
+    about: String,
+    message: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct Run {
+    report: serde_json::Value,
+    problems: Vec<Problem>,
+}
+
+fn problems(list: Vec<(String, AppError)>) -> impl Iterator<Item = Problem> {
+    list.into_iter().map(|(about, e)| Problem { about, message: e.to_string() })
+}
+
+/// Downloads candles and looks for signals. Also used by the schedule.
+pub(crate) fn run(app: &App) -> Result<(RunReport, Vec<(String, AppError)>), AppError> {
+    // A panic elsewhere doesn't make the journal unsafe to use.
+    let _one = app.analysing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Without a data key the stored candles are still worth looking at.
+    let fetched = app.desk.refresh().unwrap_or_else(|e| vec![("candles".into(), e)]);
+    let review = app.desk.secrets_set()?.contains(&(Secret::AnthropicKey, true));
+    Ok((app.desk.analyse(review)?, fetched))
+}
+
+#[tauri::command]
+pub async fn fetch_and_analyse(state: State<'_, App>) -> Result<Run, Failure> {
+    let app = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mut report, mut all) = run(&app).map_err(|e| e.to_string())?;
+        all.append(&mut report.problems);
+        let outcomes = serde_json::to_value(&report.outcomes).map_err(|e| e.to_string())?;
+        Ok(Run { report: outcomes, problems: problems(all).collect() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn settings(state: State<'_, App>) -> Result<Settings, Failure> {
+    let settings = work(&state, |d| d.settings()).await?;
+    // The smoke test of a release waits for this: the page has loaded and can reach the program.
+    eprintln!("[signal-desk] sent the settings");
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn save_settings(state: State<'_, App>, settings: Settings) -> Result<(), Failure> {
+    work(&state, move |d| d.save_settings(&settings)).await
+}
+
+#[tauri::command]
+pub async fn secrets_set(state: State<'_, App>) -> Result<Vec<(Secret, bool)>, Failure> {
+    work(&state, |d| d.secrets_set()).await
+}
+
+#[tauri::command]
+pub async fn set_secret(state: State<'_, App>, secret: Secret, value: String) -> Result<(), Failure> {
+    work(&state, move |d| d.set_secret(secret, &value)).await
+}
+
+#[tauri::command]
+pub async fn ask(
+    state: State<'_, App>,
+    symbol: String,
+    timeframe: Timeframe,
+    history: Vec<ChatTurn>,
+    question: String,
+) -> Result<ChatAnswer, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.ask(&symbol, timeframe, &history, &question)).await
+}
+
+#[tauri::command]
+pub async fn watchlist(state: State<'_, App>) -> Result<Vec<WatchRow>, Failure> {
+    work(&state, |d| d.watchlist()).await
+}
+
+#[tauri::command]
+pub async fn chart(state: State<'_, App>, symbol: String, timeframe: Timeframe) -> Result<ChartView, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.chart(&symbol, timeframe)).await
+}
+
+#[tauri::command]
+pub async fn backtest(state: State<'_, App>, symbol: String, timeframe: Timeframe, last: Option<usize>) -> Result<Report, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.backtest(&symbol, timeframe, last)).await
+}
+
+#[tauri::command]
+pub async fn scorecard(state: State<'_, App>, horizon: usize) -> Result<ScorecardView, Failure> {
+    work(&state, move |d| d.scorecard(horizon)).await
+}
+
+#[tauri::command]
+pub async fn agenda(state: State<'_, App>, symbol: String) -> Result<Agenda, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.agenda(&symbol)).await
+}
+
+#[tauri::command]
+pub async fn sentiment(state: State<'_, App>, symbol: String, again: bool) -> Result<Sentiment, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.sentiment(&symbol, again)).await
+}
+
+#[tauri::command]
+pub async fn last_sentiment(state: State<'_, App>, symbol: String) -> Result<Option<Sentiment>, Failure> {
+    let symbol = self::symbol(&symbol)?;
+    work(&state, move |d| d.last_sentiment(&symbol)).await
+}
+
+/// When the next scheduled look is due, if scheduled looks are on.
+#[tauri::command]
+pub async fn next_run(state: State<'_, App>) -> Result<Option<NaiveDateTime>, Failure> {
+    work(&state, |d| {
+        let settings = d.settings()?;
+        Ok(settings.auto_run.then(|| schedule::next_run(settings.timeframe, Utc::now().naive_utc())))
+    })
+    .await
+}

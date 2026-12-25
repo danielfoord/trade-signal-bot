@@ -1,0 +1,36 @@
+// The only file that talks to Tauri. `layering.test.ts` sees to that.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type { Api } from "./api";
+
+export const tauriApi: Api = {
+  settings: () => invoke("settings"),
+  saveSettings: (settings) => invoke("save_settings", { settings }),
+  secretsSet: () => invoke("secrets_set"),
+  setSecret: (secret, value) => invoke("set_secret", { secret, value }),
+  fetchAndAnalyse: () => invoke("fetch_and_analyse"),
+  watchlist: () => invoke("watchlist"),
+  chart: (symbol, timeframe) => invoke("chart", { symbol, timeframe }),
+  backtest: (symbol, timeframe, last) => invoke("backtest", { symbol, timeframe, last }),
+  scorecard: (horizon) => invoke("scorecard", { horizon }),
+  ask: (symbol, timeframe, history, question) => invoke("ask", { symbol, timeframe, history, question }),
+  agenda: (symbol) => invoke("agenda", { symbol }),
+  sentiment: (symbol, again) => invoke("sentiment", { symbol, again }),
+  lastSentiment: (symbol) => invoke("last_sentiment", { symbol }),
+  nextRun: () => invoke("next_run"),
+  openLink: (url) => openUrl(url),
+  onRunFinished: (then) => listen("run-finished", then),
+  aboutUpdates: () => invoke("about_updates"),
+  setAutoUpdate: (auto) => invoke("set_auto_update", { auto }),
+  checkUpdate: (asked) => invoke("check_update", { asked }),
+  installUpdate: async (progress) => {
+    const stop = await listen<number | null>("update-progress", (e) => progress(e.payload));
+    try {
+      await invoke("install_update");
+    } finally {
+      stop();
+    }
+  },
+};

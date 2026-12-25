@@ -1,61 +1,34 @@
-# trade-signal-bot
+# Signal Desk
 
-Proof of concept: trade signals for stocks, forex and commodities.
-Code does the maths, Claude reviews the result. **Alerts only: it places no trades.**
+A desktop app that watches stocks, forex and commodities, and says when a simple rule would buy or sell. Claude reviews
+each new position, reads the news and draws on the chart when asked. **No orders are placed.** It is not financial
+advice, and a backtest says nothing certain about the future.
 
-## Try it offline
+## Run it
 
-```sh
-cargo run -- --data demo demo-data
-cargo run -- --data demo backtest
-cargo run -- --data demo signal --no-claude --journal demo.jsonl
-```
+With [devbox](https://www.jetify.com/devbox): `devbox run dev`. Without it: Node 24, stable Rust and
+[Tauri's system packages](https://v2.tauri.app/start/prerequisites/), then `npm install` and `npm run tauri dev`.
 
-Demo data is a random walk, so its results mean nothing.
+To try it without any key, turn on **Sample data** in Settings. For real use, add in Settings:
 
-## Timeframe
+- a [Twelve Data](https://twelvedata.com) API key, for candles;
+- an Anthropic API key, for reviews, chat and news. Each call costs API credit, and a news reading also pays for
+  web search.
 
-Set `interval` in `config.toml` (`15min`, `1h`, `4h`, `1day`, `1week`), or override it for one run:
+Keys are kept in the system keychain.
 
-```sh
-cargo run --release -- --interval 1h fetch
-cargo run --release -- --interval 1h backtest
-cargo run --release -- --interval 1h signal
-```
+## News
 
-Each interval has its own cache, and `score --horizon` counts bars of the chosen interval.
-Schedule `fetch` then `signal` just after each bar closes. A missed run misses that bar's change.
+The calendar is Forex Factory's public weekly feed. No new position is opened around red and orange events in the
+instrument's currencies; Settings changes which colours and how long. The feed is for your own use; check Forex
+Factory's terms before passing its data on.
 
-## Run it for real
+## Without the window
 
-Set the variables in `.env.example` in your shell (the file is not loaded automatically).
+`cargo run --manifest-path src-tauri/Cargo.toml -p signaldesk-cli -- --help`
 
-```sh
-cargo run --release -- fetch
-cargo run --release -- backtest
-cargo run --release -- signal
-cargo run --release -- score --horizon 10   # after a few weeks
-```
+## More
 
-Use cron or Task Scheduler.
+[Domain model](docs/domain-model.md) · [Contributing and releasing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-## How it decides
-
-1. Rule: 20/50-bar moving average trend, with an RSI filter on new entries.
-   Stocks are long or flat; forex and commodities can also be short.
-2. When the rule opens a new position, Claude receives the indicators, the last 30 bars and recent backtest figures.
-3. Claude can veto a new position. It cannot create one or block an exit.
-4. Every signal is written to `signals.jsonl`, and `score` compares the outcomes of
-   signals Claude agreed and disagreed with.
-
-## Limits
-
-- Claude's layer is not backtested: the model may already know what happened next.
-  Judge it on the forward journal only.
-- Costs in `config.toml` are placeholders.
-- No position sizing, stop losses, news or earnings calendar.
-- Sharpe and financing use approximate session lengths (6.5h stocks, 24h others).
-- 5000 bars is only a few months of 15min forex data, and costs weigh more on short timeframes.
-- A vetoed entry is not remembered: the next bar's signal shows HOLD with the rule's target.
-- XAU/USD may need a paid Twelve Data plan.
-- This is a learning tool, not financial advice.
+Charts are drawn with [TradingView Lightweight Charts](https://www.tradingview.com/).

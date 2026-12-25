@@ -1,0 +1,20 @@
+[package]
+name = "signaldesk-infrastructure"
+version = "0.0.0"
+description = "Files, the keychain, Twelve Data, Claude and webhooks"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+signaldesk-domain.workspace = true
+signaldesk-application.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+serde.workspace = true
+serde_json.workspace = true
+toml = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "query", "rustls"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
+
+[lints]
+workspace = true

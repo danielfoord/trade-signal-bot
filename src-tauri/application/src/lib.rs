@@ -1,0 +1,41 @@
+//! The use cases of Signal Desk. They say what is done and in which order; the rules are the domain's, and anything
+//! outside the program is reached through the traits in [`ports`].
+
+mod analyse;
+mod chat;
+mod error;
+mod news;
+pub mod ports;
+mod reports;
+mod setup;
+mod views;
+
+#[cfg(test)]
+mod fakes;
+
+pub use analyse::{Outcome, RunReport, describe};
+pub use chat::{ChatAnswer, ChatTurn};
+pub use error::{AppError, PortError};
+pub use news::{Agenda, Blackout};
+pub use views::{ChartView, JournalRow, Mark, ScorecardView, WatchRow};
+
+use ports::{
+    CalendarFeed, CalendarStore, CandleStore, Claude, Clock, Journal, MarketData, SampleData, Secrets, SentimentStore, SettingsStore,
+    Webhook,
+};
+
+/// Everything the use cases work with.
+pub struct Desk {
+    pub settings: Box<dyn SettingsStore>,
+    pub candles: Box<dyn CandleStore>,
+    pub journal: Box<dyn Journal>,
+    pub secrets: Box<dyn Secrets>,
+    pub market: Box<dyn MarketData>,
+    pub claude: Box<dyn Claude>,
+    pub webhook: Box<dyn Webhook>,
+    pub sample: Box<dyn SampleData>,
+    pub clock: Box<dyn Clock>,
+    pub sentiments: Box<dyn SentimentStore>,
+    pub calendar_feed: Box<dyn CalendarFeed>,
+    pub calendar_store: Box<dyn CalendarStore>,
+}
