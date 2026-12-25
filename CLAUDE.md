@@ -8,3 +8,4 @@ Read `docs/domain-model.md` first and use its words.
 - The screens follow the brand suite and the approved designs: compare both themes against them before calling a
   screen done.
 - Test what you change. `npm run ci`, and fmt, clippy (warnings are errors) and tests in `src-tauri`.
+- Before adding a dependency, tool or action, look up its latest version (registry or release page). Never write one from memory.

@@ -1,13 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.23.0/.schema/devbox.schema.json",
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.23.2/.schema/devbox.schema.json",
   "packages": [
-    "nodejs@24",
+    "nodejs@26",
     "rustup@latest",
-    "git-cliff@2.13.1"
+    "git-cliff@2.14.2"
   ],
-  "env": {
-    "RUSTUP_HOME": "$DEVBOX_PROJECT_ROOT/.rustup"
-  },
   "shell": {
     "init_hook": [
       ". \"$DEVBOX_PROJECT_ROOT/scripts/xcode-env.sh\"",
