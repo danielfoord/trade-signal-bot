@@ -9,6 +9,9 @@ pub mod drawing;
 pub mod error;
 pub mod indicators;
 pub mod market;
+// Written for the MQL5 translator, which has no iterators to offer in place of an index.
+#[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+pub mod portable;
 pub mod review;
 pub mod schedule;
 pub mod scorecard;

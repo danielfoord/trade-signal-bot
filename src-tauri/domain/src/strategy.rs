@@ -1,6 +1,6 @@
 //! The rule: the direction of two moving averages, with an RSI filter on new positions.
 
-use crate::{DomainError, indicators, market::Series};
+use crate::{DomainError, market::Series, portable::ma_crossover::ma_crossover};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -46,28 +46,9 @@ impl Strategy {
     /// The position to hold, decided at each candle's close.
     pub fn stances(&self, series: &Series, can_short: bool) -> Vec<Stance> {
         let closes = series.closes();
-        let fast = indicators::sma(&closes, self.fast);
-        let slow = indicators::sma(&closes, self.slow);
-        let rsi = indicators::rsi(&closes, self.rsi_period);
-        let mut current = Stance::Flat;
-        (0..closes.len())
-            .map(|i| {
-                if let (Some(f), Some(s), Some(r)) = (fast[i], slow[i], rsi[i]) {
-                    let trend = if f > s {
-                        Stance::Long
-                    } else if f < s && can_short {
-                        Stance::Short
-                    } else {
-                        Stance::Flat
-                    };
-                    let stretched = (trend == Stance::Long && r > self.rsi_max_long) || (trend == Stance::Short && r < self.rsi_min_short);
-                    if trend != current {
-                        current = if stretched { Stance::Flat } else { trend };
-                    }
-                }
-                current
-            })
-            .collect()
+        let mut signs = vec![0; closes.len()];
+        ma_crossover(&closes, self.fast, self.slow, self.rsi_period, self.rsi_max_long, self.rsi_min_short, can_short, &mut signs);
+        signs.into_iter().map(Stance::from_sign).collect()
     }
 }
 
@@ -80,6 +61,14 @@ pub enum Stance {
 }
 
 impl Stance {
+    fn from_sign(sign: i32) -> Self {
+        match sign {
+            1.. => Self::Long,
+            0 => Self::Flat,
+            _ => Self::Short,
+        }
+    }
+
     pub fn sign(self) -> f64 {
         match self {
             Self::Long => 1.0,

@@ -1,9 +1,11 @@
 //! Each output lines up with its input and uses only that bar and the ones before.
 
-use crate::market::Candle;
+use crate::{market::Candle, portable::indicators as portable};
 
 pub fn sma(values: &[f64], n: usize) -> Vec<Option<f64>> {
-    (0..values.len()).map(|i| (n > 0 && i + 1 >= n).then(|| values[i + 1 - n..=i].iter().sum::<f64>() / n as f64)).collect()
+    let mut out = vec![0.0; values.len()];
+    portable::sma(values, n, &mut out);
+    out.into_iter().enumerate().map(|(i, v)| (n > 0 && i + 1 >= n).then_some(v)).collect()
 }
 
 /// Wilder's smoothing, seeded with a simple average.
@@ -22,14 +24,9 @@ fn wilder(values: &[f64], n: usize) -> Vec<Option<f64>> {
 }
 
 pub fn rsi(closes: &[f64], n: usize) -> Vec<Option<f64>> {
-    let gains: Vec<f64> = closes.windows(2).map(|w| (w[1] - w[0]).max(0.0)).collect();
-    let losses: Vec<f64> = closes.windows(2).map(|w| (w[0] - w[1]).max(0.0)).collect();
-    let mut out = vec![None; closes.len().min(1)];
-    out.extend(wilder(&gains, n).into_iter().zip(wilder(&losses, n)).map(|(g, l)| {
-        let (g, l) = (g?, l?);
-        Some(if g + l == 0.0 { 50.0 } else { 100.0 * g / (g + l) })
-    }));
-    out
+    let mut out = vec![0.0; closes.len()];
+    portable::rsi(closes, n, &mut out);
+    out.into_iter().enumerate().map(|(i, v)| (n > 0 && i >= n).then_some(v)).collect()
 }
 
 /// Average true range.
