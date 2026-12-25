@@ -19,7 +19,7 @@ pub struct Review {
     pub risks: Vec<String>,
 }
 
-const SYSTEM: &str = "You review signals from a rule-based daily trading system. \
+const SYSTEM: &str = "You review signals from a rule-based trading system. The message states the candle interval; judge price moves on that timeframe. \
 Use only the data in the message; you have no news or live prices. Do not invent figures or events. \
 Say whether you agree with the rule's target position, how confident you are, why, \
 what price action would invalidate it, and the main risks. Be brief. Disagree when the evidence is weak.";

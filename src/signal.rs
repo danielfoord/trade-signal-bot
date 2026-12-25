@@ -1,11 +1,12 @@
 //! Turns stances into alerts, keeps a forward-test journal and scores it.
 use crate::{
     claude::{Review, Verdict},
+    config::Interval,
     data::Candle,
     strategy::Stance,
 };
 use anyhow::Result;
-use chrono::NaiveDate;
+use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, io::Write, path::Path};
 
@@ -20,7 +21,8 @@ pub enum Action {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Signal {
     pub symbol: String,
-    pub date: NaiveDate,
+    pub interval: Interval,
+    pub time: NaiveDateTime,
     pub close: f64,
     pub stance: Stance,
     pub action: Action,
@@ -78,16 +80,20 @@ pub struct Group {
 /// Return in the signal's direction, from the next open to `horizon` bars later,
 /// split by Claude's verdict. Costs are not included.
 pub fn score(
+    interval: Interval,
     journal: &[Signal],
     data: &HashMap<String, Vec<Candle>>,
     horizon: usize,
 ) -> (Group, Group) {
     let mut groups = [Group::default(), Group::default()];
-    for s in journal.iter().filter(|s| s.stance != Stance::Flat) {
+    for s in journal
+        .iter()
+        .filter(|s| s.stance != Stance::Flat && s.interval == interval)
+    {
         let (Some(review), Some(candles)) = (&s.review, data.get(&s.symbol)) else {
             continue;
         };
-        let Some(i) = candles.iter().position(|c| c.date == s.date) else {
+        let Some(i) = candles.iter().position(|c| c.time == s.time) else {
             continue;
         };
         let (Some(entry), Some(exit)) = (candles.get(i + 1), candles.get(i + horizon)) else {

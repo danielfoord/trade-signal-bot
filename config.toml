@@ -1,6 +1,8 @@
 # Model used to review each signal.
 model = "claude-sonnet-5-6"
-# Daily bars to download (max 5000).
+# Candle length the rule trades on: 15min, 1h, 4h, 1day or 1week.
+interval = "1day"
+# Bars to download (max 5000).
 history = 1500
 
 [strategy]
@@ -11,7 +13,7 @@ rsi_max_long = 70.0
 rsi_min_short = 30.0
 
 # cost_bps: spread + commission + slippage, charged per side.
-# financing_bps: charged per bar while a position is open.
+# financing_bps: charged per trading day while a position is open.
 # These are placeholders: replace them with your broker's real figures.
 [[instrument]]
 symbol = "AAPL"

@@ -1,5 +1,9 @@
 //! A stance decided at one close is filled at the next open.
-use crate::{config::Instrument, data::Candle, strategy::Stance};
+use crate::{
+    config::{Instrument, Interval},
+    data::Candle,
+    strategy::Stance,
+};
 use serde::Serialize;
 
 #[derive(Debug, Default, Serialize)]
@@ -14,13 +18,20 @@ pub struct Stats {
 }
 
 /// Evaluates bars `from..`, starting flat. An open trade is marked at the last close.
-pub fn run(candles: &[Candle], stances: &[Stance], inst: &Instrument, from: usize) -> Stats {
+pub fn run(
+    candles: &[Candle],
+    stances: &[Stance],
+    inst: &Instrument,
+    interval: Interval,
+    from: usize,
+) -> Stats {
+    let per_day = interval.bars_per_day(inst.market);
     let from = from.max(1);
     if candles.len() <= from {
         return Stats::default();
     }
     let cost = inst.cost_bps / 10_000.0;
-    let financing = inst.financing_bps / 10_000.0;
+    let financing = inst.financing_bps / 10_000.0 / per_day;
     let (mut equity, mut peak, mut max_dd) = (1.0_f64, 1.0_f64, 0.0_f64);
     let (mut held, mut entry_equity) = (Stance::Flat, 1.0_f64);
     let (mut trades, mut wins) = (0usize, 0usize);
@@ -66,7 +77,7 @@ pub fn run(candles: &[Candle], stances: &[Stance], inst: &Instrument, from: usiz
         buy_hold_pct: (candles[candles.len() - 1].close / candles[from - 1].close - 1.0) * 100.0,
         max_drawdown_pct: max_dd * 100.0,
         sharpe: if sd > 0.0 {
-            mean / sd * inst.market.bars_per_year().sqrt()
+            mean / sd * (252.0 * per_day).sqrt()
         } else {
             0.0
         },
@@ -86,7 +97,7 @@ mod tests {
 
     fn bar(open: f64, close: f64) -> Candle {
         Candle {
-            date: "2026-01-01".parse().unwrap(),
+            time: "2026-01-01T00:00:00".parse().unwrap(),
             open,
             high: open.max(close),
             low: open.min(close),
@@ -107,7 +118,13 @@ mod tests {
     fn fills_at_next_open() {
         // The jump from 100 to 200 happens before the fill, so it is not earned.
         let c = [bar(100.0, 100.0), bar(200.0, 220.0)];
-        let s = run(&c, &[Stance::Long, Stance::Long], &inst(0.0), 1);
+        let s = run(
+            &c,
+            &[Stance::Long, Stance::Long],
+            &inst(0.0),
+            Interval::Day,
+            1,
+        );
         assert!((s.total_return_pct - 10.0).abs() < 1e-9);
         assert_eq!((s.trades, s.win_rate_pct), (1, 100.0));
     }
@@ -115,8 +132,8 @@ mod tests {
     #[test]
     fn costs_reduce_return_and_short_gains_on_falls() {
         let c = [bar(100.0, 100.0), bar(100.0, 90.0)];
-        let free = run(&c, &[Stance::Short; 2], &inst(0.0), 1);
-        let paid = run(&c, &[Stance::Short; 2], &inst(10.0), 1);
+        let free = run(&c, &[Stance::Short; 2], &inst(0.0), Interval::Day, 1);
+        let paid = run(&c, &[Stance::Short; 2], &inst(10.0), Interval::Day, 1);
         assert!((free.total_return_pct - 10.0).abs() < 1e-9);
         assert!(paid.total_return_pct < free.total_return_pct);
     }

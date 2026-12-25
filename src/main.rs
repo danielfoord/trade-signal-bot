@@ -8,13 +8,13 @@ mod strategy;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use config::{Config, Instrument};
+use config::{Config, Instrument, Interval};
 use serde_json::json;
 use signal::Signal;
 use std::{collections::HashMap, env, path::PathBuf};
 use strategy::Stance;
 
-/// Daily trade signals for stocks, forex and commodities. Alerts only.
+/// Trade signals for stocks, forex and commodities. Alerts only.
 #[derive(Parser)]
 struct Cli {
     #[arg(long, default_value = "config.toml")]
@@ -22,19 +22,22 @@ struct Cli {
     /// Candle cache directory.
     #[arg(long, default_value = "data")]
     data: PathBuf,
+    /// Candle length; overrides `interval` in the config file.
+    #[arg(long)]
+    interval: Option<Interval>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Download daily candles (needs TWELVEDATA_API_KEY).
+    /// Download candles (needs TWELVEDATA_API_KEY).
     Fetch,
     /// Write synthetic candles for an offline trial. Not market data.
     DemoData,
     /// Backtest the rule, over all history and the most recent 30%.
     Backtest,
-    /// Produce today's signals (needs ANTHROPIC_API_KEY unless --no-claude).
+    /// Produce signals for the latest completed bar (needs ANTHROPIC_API_KEY unless --no-claude).
     Signal {
         #[arg(long)]
         no_claude: bool,
@@ -74,29 +77,33 @@ fn for_each(cfg: &Config, mut f: impl FnMut(&Instrument) -> Result<()>) -> Resul
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let cfg = Config::load(&cli.config)?;
-    let load = |symbol: &str| data::load(&data::cache_path(&cli.data, symbol));
+    let mut cfg = Config::load(&cli.config)?;
+    cfg.interval = cli.interval.unwrap_or(cfg.interval);
+    let interval = cfg.interval;
+    let path = |symbol: &str| data::cache_path(&cli.data, symbol, interval);
+    let load = |symbol: &str| data::load(&path(symbol));
 
     match cli.command {
         Command::Fetch => {
             let key = secret("TWELVEDATA_API_KEY")?;
             for_each(&cfg, |inst| {
-                let candles = data::fetch(inst, cfg.history, &key)?;
-                data::save(&data::cache_path(&cli.data, &inst.symbol), &candles)?;
+                let candles = data::fetch(inst, interval, cfg.history, &key)?;
+                data::save(&path(&inst.symbol), &candles)?;
                 println!("{}: {} bars", inst.symbol, candles.len());
                 Ok(())
             })
         }
         Command::DemoData => for_each(&cfg, |inst| {
-            let path = data::cache_path(&cli.data, &inst.symbol);
+            let path = path(&inst.symbol);
             if path.exists() {
                 bail!("{} exists; use another --data directory", path.display());
             }
-            data::save(&path, &data::synthetic(&inst.symbol, cfg.history))?;
+            data::save(&path, &data::synthetic(&inst.symbol, interval, cfg.history))?;
             println!("{}: synthetic data written (NOT market data)", inst.symbol);
             Ok(())
         }),
         Command::Backtest => {
+            println!("interval: {}", interval.name());
             println!(
                 "{:<9} {:<7} {:>6} {:>9} {:>9} {:>8} {:>7} {:>7} {:>6}",
                 "symbol",
@@ -113,7 +120,7 @@ fn main() -> Result<()> {
                 let c = load(&inst.symbol)?;
                 let st = strategy::stances(&c, cfg.strategy, inst.market.can_short());
                 for (label, from) in [("all", cfg.strategy.slow), ("recent", c.len() * 7 / 10)] {
-                    let s = backtest::run(&c, &st, inst, from);
+                    let s = backtest::run(&c, &st, inst, interval, from);
                     println!(
                         "{:<9} {:<7} {:>6} {:>9.1} {:>9.1} {:>8.1} {:>7.2} {:>7} {:>6.0}",
                         inst.symbol,
@@ -145,31 +152,33 @@ fn main() -> Result<()> {
                 if c.len() <= cfg.strategy.slow {
                     bail!("need more than {} bars", cfg.strategy.slow);
                 }
-                if seen
-                    .iter()
-                    .any(|s| s.symbol == inst.symbol && s.date == last.date)
-                {
-                    println!("{}: {} already journalled", inst.symbol, last.date);
+                if seen.iter().any(|s| {
+                    s.symbol == inst.symbol && s.interval == interval && s.time == last.time
+                }) {
+                    println!("{}: {} already journalled", inst.symbol, last.time);
                     return Ok(());
                 }
-                let stale = (chrono::Utc::now().date_naive() - last.date).num_days();
-                if stale > 5 {
+                let stale = (chrono::Utc::now().naive_utc() - last.time).num_days();
+                if stale > 5.max(2 * interval.duration().num_days()) {
                     eprintln!("warning: {} data is {stale} days old", inst.symbol);
                 }
                 let stance = st[st.len() - 1];
                 let previous: Stance = st[st.len() - 2];
+                // Only a new position needs a review; this also limits API cost.
+                let opens = stance != previous && stance != Stance::Flat;
                 let review = match &key {
-                    Some(key) => Some(claude::review(
+                    Some(key) if opens => Some(claude::review(
                         &cfg.model,
                         key,
                         &snapshot(&cfg, inst, &c, &st),
                     )?),
-                    None => None,
+                    _ => None,
                 };
                 let (action, vetoed) = signal::decide(previous, stance, review.as_ref());
                 let sig = Signal {
                     symbol: inst.symbol.clone(),
-                    date: last.date,
+                    interval,
+                    time: last.time,
                     close: last.close,
                     stance,
                     action,
@@ -192,7 +201,7 @@ fn main() -> Result<()> {
                 candles.insert(inst.symbol.clone(), load(&inst.symbol)?);
                 Ok(())
             })?;
-            let (agree, disagree) = signal::score(&entries, &candles, horizon as usize);
+            let (agree, disagree) = signal::score(interval, &entries, &candles, horizon as usize);
             for (label, g) in [("agreed", agree), ("disagreed", disagree)] {
                 println!(
                     "Claude {label}: {} signals, mean {horizon}-bar return {:.2}%",
@@ -216,7 +225,8 @@ fn snapshot(
     let p = cfg.strategy;
     json!({
         "symbol": inst.symbol,
-        "as_of": c[i].date,
+        "interval": cfg.interval.name(),
+        "as_of": c[i].time,
         "rule_target": st[i],
         "rule_previous": st[i - 1],
         "close": c[i].close,
@@ -225,14 +235,19 @@ fn snapshot(
         "rsi": indicators::rsi(&closes, p.rsi_period)[i],
         "atr_14": indicators::atr(c, 14)[i],
         "last_30_bars": &c[c.len().saturating_sub(30)..],
-        "backtest_recent_30pct": backtest::run(c, st, inst, c.len() * 7 / 10),
+        "backtest_recent_30pct": backtest::run(c, st, inst, cfg.interval, c.len() * 7 / 10),
     })
 }
 
 fn describe(s: &Signal) -> String {
     let mut text = format!(
-        "{} {:?} (target {:?}) at close {:.5} on {}",
-        s.symbol, s.action, s.stance, s.close, s.date
+        "{} [{}] {:?} (target {:?}) at close {:.5}, bar {}",
+        s.symbol,
+        s.interval.name(),
+        s.action,
+        s.stance,
+        s.close,
+        s.time
     );
     if s.vetoed {
         text += " [new position vetoed by Claude]";

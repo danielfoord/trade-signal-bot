@@ -1,10 +1,13 @@
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use chrono::TimeDelta;
+use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub model: String,
+    pub interval: Interval,
     pub history: usize,
     pub strategy: Strategy,
     #[serde(rename = "instrument")]
@@ -42,8 +45,64 @@ impl Market {
         self != Market::Stock
     }
 
-    pub fn bars_per_year(self) -> f64 {
-        252.0
+    /// Approximate trading hours in a session.
+    fn hours_per_day(self) -> f64 {
+        match self {
+            Market::Stock => 6.5,
+            Market::Forex | Market::Commodity => 24.0,
+        }
+    }
+}
+
+/// Candle length: the timeframe the rule trades on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ValueEnum)]
+pub enum Interval {
+    #[serde(rename = "15min")]
+    #[value(name = "15min")]
+    Min15,
+    #[serde(rename = "1h")]
+    #[value(name = "1h")]
+    Hour1,
+    #[serde(rename = "4h")]
+    #[value(name = "4h")]
+    Hour4,
+    #[serde(rename = "1day")]
+    #[value(name = "1day")]
+    Day,
+    #[serde(rename = "1week")]
+    #[value(name = "1week")]
+    Week,
+}
+
+impl Interval {
+    /// Also the Twelve Data name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Interval::Min15 => "15min",
+            Interval::Hour1 => "1h",
+            Interval::Hour4 => "4h",
+            Interval::Day => "1day",
+            Interval::Week => "1week",
+        }
+    }
+
+    pub fn duration(self) -> TimeDelta {
+        match self {
+            Interval::Min15 => TimeDelta::minutes(15),
+            Interval::Hour1 => TimeDelta::hours(1),
+            Interval::Hour4 => TimeDelta::hours(4),
+            Interval::Day => TimeDelta::days(1),
+            Interval::Week => TimeDelta::weeks(1),
+        }
+    }
+
+    /// Approximate bars per trading day, used for financing and the Sharpe ratio.
+    pub fn bars_per_day(self, market: Market) -> f64 {
+        match self {
+            Interval::Day => 1.0,
+            Interval::Week => 0.2,
+            _ => market.hours_per_day() * 60.0 / self.duration().num_minutes() as f64,
+        }
     }
 }
 

@@ -51,7 +51,7 @@ pub fn stances(candles: &[Candle], p: Strategy, can_short: bool) -> Vec<Stance> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::synthetic;
+    use crate::{config::Interval, data::synthetic};
 
     const P: Strategy = Strategy {
         fast: 5,
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn no_lookahead() {
-        let c = synthetic("X", 300);
+        let c = synthetic("X", Interval::Day, 300);
         let full = stances(&c, P, true);
         for n in [50, 137, 299] {
             assert_eq!(stances(&c[..n], P, true), full[..n]);
@@ -72,6 +72,6 @@ mod tests {
 
     #[test]
     fn stocks_never_short() {
-        assert!(!stances(&synthetic("Y", 500), P, false).contains(&Stance::Short));
+        assert!(!stances(&synthetic("Y", Interval::Day, 500), P, false).contains(&Stance::Short));
     }
 }
