@@ -11,7 +11,11 @@ impl Desk {
     pub fn draft_strategy(&self, wish: &str, current: Option<&Rules>) -> Result<Draft, AppError> {
         let settings = self.settings()?;
         let wish: String = wish.trim().chars().take(LONGEST_WISH).collect();
-        let draft = self.claude.draft(&self.credential()?, &settings.model, &wish, current)?;
+        let mut draft = self.claude.draft(&self.credential()?, &settings.model, &wish, current)?;
+        // Claude tends to rename what it changes, but the name is the user's. A new strategy may not have one yet.
+        if let Some(current) = current.filter(|c| !c.name.trim().is_empty()) {
+            draft.rules.name.clone_from(&current.name);
+        }
         draft.rules.validate()?;
         Ok(draft)
     }
@@ -40,6 +44,17 @@ mod tests {
         assert!(desk.settings().unwrap().strategies.is_empty());
         world.will_draft(Rules { open_long: vec![], ..buy_and_stop() });
         assert!(desk.draft_strategy("nothing", None).is_err());
+    }
+
+    #[test]
+    fn a_changed_strategy_keeps_the_name_the_user_gave_it() {
+        let (desk, world) = desk(World::sample());
+        desk.sign_in(&mut |_| {}).unwrap();
+        world.will_draft(Rules { stop_pct: 2.0, ..buy_and_stop() });
+        let named = |name: &str| Rules { name: name.into(), ..buy_and_stop() };
+        let changed = desk.draft_strategy("tighter stop", Some(&named("Mine"))).unwrap().rules;
+        assert_eq!(changed, Rules { stop_pct: 2.0, ..named("Mine") });
+        assert_eq!(desk.draft_strategy("name it", Some(&named(" "))).unwrap().rules.name, buy_and_stop().name);
     }
 
     #[test]
