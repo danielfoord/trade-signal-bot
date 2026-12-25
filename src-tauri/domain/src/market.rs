@@ -51,8 +51,8 @@ pub enum AssetClass {
 }
 
 impl AssetClass {
-    /// Stocks are long only; forex and commodities may also go short.
-    pub fn can_short(self) -> bool {
+    /// Whether an instrument of this class goes short when the user hasn't said.
+    fn shorts_by_default(self) -> bool {
         self != Self::Stock
     }
 
@@ -82,8 +82,17 @@ pub struct Instrument {
     /// The name of the user's strategy it follows. None is the built-in rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy: Option<String>,
+    /// Whether it may go short. None is the usual for its class: not for stocks, and yes for the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<bool>,
     #[serde(flatten)]
     pub costs: Costs,
+}
+
+impl Instrument {
+    pub fn can_short(&self) -> bool {
+        self.short.unwrap_or_else(|| self.class.shorts_by_default())
+    }
 }
 
 /// The length of a candle.
@@ -299,6 +308,16 @@ mod tests {
         assert_eq!(Timeframe::parse("2h"), None);
         assert_eq!(Timeframe::H1.bars_per_day(AssetClass::Forex), 24.0);
         assert_eq!(Timeframe::W1.bars_per_day(AssetClass::Stock), 0.2);
-        assert!(!AssetClass::Stock.can_short() && AssetClass::Commodity.can_short());
+    }
+
+    #[test]
+    fn the_user_decides_what_goes_short_and_the_class_does_until_then() {
+        let instrument =
+            |class, short| Instrument { symbol: Symbol::new("X").unwrap(), class, strategy: None, short, costs: Costs::default() };
+        for (class, usual) in [(AssetClass::Stock, false), (AssetClass::Forex, true), (AssetClass::Commodity, true)] {
+            assert_eq!(instrument(class, None).can_short(), usual);
+            assert!(instrument(class, Some(true)).can_short());
+            assert!(!instrument(class, Some(false)).can_short());
+        }
     }
 }

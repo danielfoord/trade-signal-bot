@@ -156,7 +156,7 @@
         <div class="ph"><h2>Instruments</h2></div>
         <div class="box">
           <table>
-            <thead><tr><th>Symbol</th><th class="l">Class</th><th>Cost bps</th><th>Financing bps/day</th><th></th></tr></thead>
+            <thead><tr><th>Symbol</th><th class="l">Class</th><th>Cost bps</th><th>Financing bps/day</th><th class="l">Shorts</th><th></th></tr></thead>
             <tbody>
               {#each draft.instruments as instrument, i (i)}
                 <tr>
@@ -164,6 +164,7 @@
                   <td class="l"><select bind:value={instrument.class} aria-label="Market"><option value="stock">Stock</option><option value="forex">Forex</option><option value="commodity">Commodity</option></select></td>
                   <td><input class="mono" type="number" step="0.1" bind:value={instrument.cost_bps} aria-label="Cost" /></td>
                   <td><input class="mono" type="number" step="0.1" bind:value={instrument.financing_bps} aria-label="Financing" /></td>
+                  <td class="l"><input type="checkbox" checked={instrument.short ?? instrument.class !== "stock"} onchange={(e) => (instrument.short = e.currentTarget.checked)} aria-label="May go short" /></td>
                   <td><button type="button" class="quiet" onclick={() => draft?.instruments.splice(i, 1)}>Remove</button></td>
                 </tr>
               {/each}
@@ -185,6 +186,6 @@
   .field { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 12px; padding: 4px 0; }
   .check { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
   .impacts { display: flex; gap: 16px; }
-  td input { width: 100%; min-width: 60px; }
+  td input:not([type="checkbox"]) { width: 100%; min-width: 60px; }
   .actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 </style>

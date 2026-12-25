@@ -231,6 +231,20 @@ mod tests {
     }
 
     #[test]
+    fn shorts_are_kept_and_settings_from_before_the_choice_go_by_the_class() {
+        let file = scratch("shorts").join("settings.toml");
+        let store = TomlSettings::new(file.clone());
+        let mut settings = Settings::default();
+        store.save(&settings).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("\nshort ="));
+        assert_eq!(store.load().unwrap().instruments.iter().map(|i| i.can_short()).collect::<Vec<_>>(), [false, false, true, true]);
+        settings.instruments[0].short = Some(true);
+        settings.instruments[2].short = Some(false);
+        store.save(&settings).unwrap();
+        assert_eq!(store.load().unwrap().instruments.iter().map(|i| i.can_short()).collect::<Vec<_>>(), [true, false, false, true]);
+    }
+
+    #[test]
     fn the_calendar_and_readings_come_back() {
         let folder = scratch("news");
         let calendars = JsonCalendar::new(folder.join("calendar.json"));

@@ -533,7 +533,13 @@ mod tests {
 
     fn instrument() -> Instrument {
         use signaldesk_domain::market::{AssetClass, Costs, Symbol};
-        Instrument { symbol: Symbol::new("EUR/USD").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs::default() }
+        Instrument {
+            symbol: Symbol::new("EUR/USD").unwrap(),
+            class: AssetClass::Forex,
+            strategy: None,
+            short: None,
+            costs: Costs::default(),
+        }
     }
 
     fn read_news(body: Value) -> (Result<Sentiment, PortError>, String) {

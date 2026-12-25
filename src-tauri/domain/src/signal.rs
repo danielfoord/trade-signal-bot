@@ -53,7 +53,7 @@ impl Proposal {
         let (Some(last), true) = (series.last(), series.len() >= needed) else {
             return Err(DomainError::NotEnoughCandles { needed, have: series.len() });
         };
-        let stances = plan.stances(series, timeframe, instrument.class.can_short());
+        let stances = plan.stances(series, timeframe, instrument.can_short());
         Ok(Self {
             symbol: instrument.symbol.clone(),
             timeframe,
@@ -146,8 +146,13 @@ mod tests {
 
     #[test]
     fn a_proposal_comes_from_the_last_candle() {
-        let instrument =
-            Instrument { symbol: Symbol::new("X").unwrap(), class: AssetClass::Forex, strategy: None, costs: Costs::default() };
+        let instrument = Instrument {
+            symbol: Symbol::new("X").unwrap(),
+            class: AssetClass::Forex,
+            strategy: None,
+            short: None,
+            costs: Costs::default(),
+        };
         let strategy = Strategy { fast: 5, slow: 20, ..Strategy::default() };
         let series = wave(120);
         let proposal = Proposal::from_rule(&series, Plan::from(&strategy), &instrument, Timeframe::D1).unwrap();

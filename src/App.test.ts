@@ -203,6 +203,17 @@ describe("the window", () => {
     await waitFor(async () => expect((await api.secretsSet())[0]).toEqual(["twelve_data_key", false]));
   });
 
+  it("lets a stock go short once that is ticked", async () => {
+    const api = await open();
+    await click("Settings");
+    const shorts = (await screen.findAllByLabelText("May go short")) as HTMLInputElement[];
+    expect(shorts.map((box) => box.checked)).toEqual([false, true, true]);
+    await fireEvent.click(shorts[0]!);
+    await click("Save changes");
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect((await api.settings()).instruments.map((i) => i.short)).toEqual([true, undefined, undefined]);
+  });
+
   it("offers an update and installs it", async () => {
     const api = fakeApi();
     api.aboutUpdates = async () => ({ version: "1.0.0", able: true, auto: true });

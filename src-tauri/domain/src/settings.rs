@@ -41,6 +41,7 @@ impl Default for Settings {
             symbol: Symbol::new(symbol).expect("a fixed symbol"),
             class,
             strategy: None,
+            short: None,
             costs: Costs { cost_bps, financing_bps },
         };
         Self {
