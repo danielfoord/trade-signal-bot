@@ -10,7 +10,7 @@ use signaldesk_domain::{
     sentiment::Sentiment,
     settings::Settings,
 };
-use tauri::State;
+use tauri::{State, ipc::Channel};
 
 /// An error as the page shows it.
 pub type Failure = String;
@@ -112,9 +112,14 @@ pub async fn ask(
     timeframe: Timeframe,
     history: Vec<ChatTurn>,
     question: String,
+    on_reply: Channel<String>,
 ) -> Result<ChatAnswer, Failure> {
     let symbol = self::symbol(&symbol)?;
-    work(&state, move |d| d.ask(&symbol, timeframe, &history, &question)).await
+    work(&state, move |d| {
+        // If the page is gone, so is the reader.
+        d.ask(&symbol, timeframe, &history, &question, &mut |reply| drop(on_reply.send(reply.to_owned())))
+    })
+    .await
 }
 
 #[tauri::command]

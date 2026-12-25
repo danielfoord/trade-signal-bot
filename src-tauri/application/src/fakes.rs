@@ -270,7 +270,17 @@ impl Claude for World {
             risks: vec![],
         })
     }
-    fn ask(&self, _: &Credential, _: &str, _: &Snapshot, history: &[ChatTurn], question: &str) -> Result<Answer, PortError> {
+    fn ask(
+        &self,
+        _: &Credential,
+        _: &str,
+        _: &Snapshot,
+        history: &[ChatTurn],
+        question: &str,
+        on_reply: &mut dyn FnMut(&str),
+    ) -> Result<Answer, PortError> {
+        on_reply("He");
+        on_reply("Here.");
         let mut state = self.0.lock().unwrap();
         state.questions.push(question.into());
         state.history_length = history.len();

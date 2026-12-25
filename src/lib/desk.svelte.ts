@@ -25,6 +25,8 @@ export class Desk {
   agenda = $state.raw<T.Agenda | null>(null);
   sentiment = $state.raw<T.Sentiment | null>(null);
   turns = $state<Turn[]>([]);
+  /** The question being answered, with the reply so far. */
+  asking = $state<T.ChatTurn | null>(null);
   drawings = $state<Drawn[]>([]);
   problems = $state<string[]>([]);
   nextRun = $state<string | null>(null);
@@ -69,6 +71,7 @@ export class Desk {
     if (symbol !== this.symbol || timeframe !== this.timeframe) {
       // What was said and drawn belongs to the chart it was about.
       this.turns = [];
+      this.asking = null;
       this.drawings = [];
     }
     this.symbol = symbol;
@@ -113,7 +116,10 @@ export class Desk {
     const choice = this.choice;
     await this.attempt("Claude is looking at the chart", async () => {
       const history = this.turns.map(({ question, reply }) => ({ question, reply }));
-      const answer = await this.api.ask(this.symbol, this.timeframe, history, text);
+      this.asking = { question: text, reply: "" };
+      const answer = await this.api.ask(this.symbol, this.timeframe, history, text, (reply) => {
+        if (choice === this.choice && this.asking) this.asking.reply = reply;
+      }).finally(() => (this.asking = null));
       if (choice !== this.choice) return;
       const reply = answer.left_out.length ? `${answer.reply}\n\nNot drawn: ${answer.left_out.join("; ")}` : answer.reply;
       const count = answer.drawings.length;

@@ -1,6 +1,6 @@
 // The only file that talks to Tauri. `layering.test.ts` sees to that.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Api } from "./api";
@@ -18,7 +18,7 @@ export const tauriApi: Api = {
   chart: (symbol, timeframe) => invoke("chart", { symbol, timeframe }),
   backtest: (symbol, timeframe, last) => invoke("backtest", { symbol, timeframe, last }),
   scorecard: (horizon) => invoke("scorecard", { horizon }),
-  ask: (symbol, timeframe, history, question) => invoke("ask", { symbol, timeframe, history, question }),
+  ask: (symbol, timeframe, history, question, onReply) => invoke("ask", { symbol, timeframe, history, question, onReply: new Channel<string>(onReply) }),
   agenda: (symbol) => invoke("agenda", { symbol }),
   sentiment: (symbol, again) => invoke("sentiment", { symbol, again }),
   lastSentiment: (symbol) => invoke("last_sentiment", { symbol }),

@@ -139,11 +139,18 @@ export function fakeApi(now = Date.now()): Api {
       conclusive: false,
       rows: [{ signal: signal("AAPL"), after_pct: 1.4 }],
     }),
-    ask: async (_symbol, _timeframe, _history, question) => ({
-      reply: `Sample answer to “${question}”. The recent low is marked.`,
-      drawings: [{ label: "Recent low", kind: "level", price: Math.min(...candles.slice(-30).map((c) => c.low)) }],
-      left_out: [],
-    }),
+    ask: async (_symbol, _timeframe, _history, question, onReply) => {
+      const reply = `Sample answer to “${question}”. The recent low is marked.`;
+      for (const space of reply.matchAll(/ /g)) {
+        onReply(reply.slice(0, space.index));
+        await new Promise((next) => setTimeout(next, 20));
+      }
+      return {
+        reply,
+        drawings: [{ label: "Recent low", kind: "level", price: Math.min(...candles.slice(-30).map((c) => c.low)) }],
+        left_out: [],
+      };
+    },
     agenda: async () => ({
       windows: [event("Core CPI m/m", "USD", "high", 3), event("Retail Sales", "USD", "medium", 9), event("Building Permits", "USD", "low", 15)],
       blackout: null,

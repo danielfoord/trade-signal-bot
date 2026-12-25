@@ -15,7 +15,8 @@ export interface Api {
   chart(symbol: string, timeframe: T.Timeframe): Promise<T.ChartView>;
   backtest(symbol: string, timeframe: T.Timeframe, last: number | null): Promise<T.Backtest>;
   scorecard(horizon: number): Promise<T.Scorecard>;
-  ask(symbol: string, timeframe: T.Timeframe, history: T.ChatTurn[], question: string): Promise<T.ChatAnswer>;
+  /** `onReply` gets the reply so far each time there is more of it. */
+  ask(symbol: string, timeframe: T.Timeframe, history: T.ChatTurn[], question: string, onReply: (reply: string) => void): Promise<T.ChatAnswer>;
   agenda(symbol: string): Promise<T.Agenda>;
   sentiment(symbol: string, again: boolean): Promise<T.Sentiment>;
   lastSentiment(symbol: string): Promise<T.Sentiment | null>;
