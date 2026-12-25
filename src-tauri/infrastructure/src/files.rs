@@ -217,6 +217,20 @@ mod tests {
     }
 
     #[test]
+    fn a_strategy_saved_before_there_was_a_choice_goes_by_new_york() {
+        use signaldesk_domain::{rules::presets, session::Session};
+        let file = scratch("old-settings").join("settings.toml");
+        let store = TomlSettings::new(file.clone());
+        let settings = Settings { strategies: presets(), ..Settings::default() };
+        store.save(&settings).unwrap();
+        assert_eq!(store.load().unwrap(), settings);
+        let old: String =
+            fs::read_to_string(&file).unwrap().lines().filter(|l| !l.starts_with("session")).map(|l| format!("{l}\n")).collect();
+        fs::write(&file, old).unwrap();
+        assert!(store.load().unwrap().strategies.iter().all(|s| s.session == Session::NewYork));
+    }
+
+    #[test]
     fn the_calendar_and_readings_come_back() {
         let folder = scratch("news");
         let calendars = JsonCalendar::new(folder.join("calendar.json"));

@@ -6,13 +6,15 @@
     ["close", "Close"], ["open", "Open"], ["high", "High"], ["low", "Low"],
     ["sma", "Simple average"], ["ema", "Exponential average"], ["rsi", "RSI"],
     ["highest_high", "Highest high before"], ["lowest_low", "Lowest low before"],
-    ["opening_high", "Opening range high"], ["opening_low", "Opening range low"], ["number", "Number"],
+    ["opening_high", "Opening range high"], ["opening_low", "Opening range low"], ["previous_high", "Previous day's high"], ["previous_low", "Previous day's low"],
+    ["bollinger_upper", "Upper Bollinger Band"], ["bollinger_lower", "Lower Bollinger Band"], ["number", "Number"],
   ];
   const opening = $derived(operand.kind.startsWith("opening"));
 
   function choose(kind: OperandKind) {
     if (kind === "number") operand = { kind, value: 50 };
-    else if (["open", "high", "low", "close"].includes(kind)) operand = { kind };
+    else if (["open", "high", "low", "close", "previous_high", "previous_low"].includes(kind)) operand = { kind };
+    else if (kind.startsWith("bollinger")) operand = { kind, period: 20, value: 2 };
     else operand = { kind, period: kind.startsWith("opening") ? 30 : kind === "rsi" ? 14 : 20 };
   }
 </script>
@@ -26,6 +28,10 @@
   {:else if operand.period !== undefined}
     <input class="mono" type="number" min="1" max="1000" required aria-label="{label}: {opening ? 'minutes' : 'bars'}" bind:value={operand.period} />
     <span class="muted">{opening ? "min" : "bars"}</span>
+    {#if operand.value !== undefined}
+      <input class="mono" type="number" min="0.1" max="10" step="any" required aria-label="{label}: standard deviations" bind:value={operand.value} />
+      <span class="muted">dev</span>
+    {/if}
   {/if}
 </span>
 

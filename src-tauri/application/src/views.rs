@@ -41,6 +41,8 @@ pub struct ChartView {
     /// The strategy the instrument follows, and what it does in words.
     pub strategy: String,
     pub rule: Vec<String>,
+    /// Why the strategy can't decide on this chart, if it can't.
+    pub unfit: Option<String>,
     pub lines: Vec<Line>,
     pub rsi_period: usize,
     pub rsi: Vec<Option<f64>>,

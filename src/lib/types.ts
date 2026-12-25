@@ -1,6 +1,6 @@
 // The shapes the Rust commands send. Times are UTC without a zone, as "2026-01-31T14:30:00".
 
-export type Timeframe = "15min" | "1h" | "4h" | "1day" | "1week";
+export type Timeframe = "1min" | "5min" | "15min" | "30min" | "1h" | "4h" | "1day" | "1week";
 export type AssetClass = "stock" | "forex" | "commodity";
 export type Action = "BUY" | "SELL" | "HOLD";
 export type Stance = "long" | "flat" | "short";
@@ -18,8 +18,8 @@ export interface Instrument {
   strategy?: string | null;
 }
 
-export type OperandKind = "number" | "open" | "high" | "low" | "close" | "sma" | "ema" | "rsi" | "highest_high" | "lowest_low" | "opening_high" | "opening_low";
-/** `value` goes with a number, and `period` with those that look at several bars, or minutes for the opening ones. */
+export type OperandKind = "number" | "open" | "high" | "low" | "close" | "sma" | "ema" | "rsi" | "highest_high" | "lowest_low" | "opening_high" | "opening_low" | "previous_high" | "previous_low" | "bollinger_upper" | "bollinger_lower";
+/** `value` goes with a number and with the bands, in standard deviations, and `period` with those that look at several bars, or minutes for the opening ones. */
 export interface Operand {
   kind: OperandKind;
   period?: number;
@@ -39,8 +39,9 @@ export type Rules = Record<Part, Condition[]> & {
   /** In percent; zero is none. */
   stop_pct: number;
   target_pct: number;
-  /** One position a day at most, inside the New York session. */
+  /** One position a day at most, inside the session. */
   day_trade: boolean;
+  session: "new_york" | "london";
 };
 
 export interface Draft {
@@ -141,6 +142,8 @@ export interface ChartView {
   /** The strategy the instrument follows, and what it does in words. */
   strategy: string;
   rule: string[];
+  /** Why the strategy can't decide on this chart, if it can't. */
+  unfit: string | null;
   lines: { name: string; values: (number | null)[] }[];
   rsi_period: number;
   rsi: (number | null)[];

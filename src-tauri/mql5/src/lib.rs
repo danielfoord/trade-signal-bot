@@ -320,6 +320,7 @@ fn expression(e: &Expr) -> Result<String> {
             let arguments = m.args.iter().map(expression).collect::<Result<Vec<_>>>()?;
             match (m.method.to_string().as_str(), arguments.as_slice()) {
                 ("len", []) => format!("ArraySize({receiver})"),
+                ("sqrt", []) => format!("MathSqrt({receiver})"),
                 ("abs", []) => format!("MathAbs({receiver})"),
                 ("max", [other]) => format!("MathMax({receiver}, {other})"),
                 ("min", [other]) => format!("MathMin({receiver}, {other})"),

@@ -1,6 +1,6 @@
 // Numbers and times as the screens show them.
 
-import type { Signal } from "./types";
+import type { Signal, Timeframe } from "./types";
 
 /** A time from the program, which is UTC without saying so. */
 export const utc = (time: string): Date => new Date(`${time}Z`);
@@ -32,8 +32,22 @@ export const badge = (word: string): string => `${SHAPES[word] ?? "■"} ${word}
 
 export const isoDay = (time: string): string => utc(time).toLocaleDateString("en-CA");
 
-export const timeframeName = (timeframe: string): string =>
-  ({ "15min": "15m", "1h": "1H", "4h": "4H", "1day": "1D", "1week": "1W" })[timeframe] ?? timeframe;
+const TIMEFRAMES: Record<Timeframe, { name: string; minutes: number }> = {
+  "1min": { name: "1m", minutes: 1 },
+  "5min": { name: "5m", minutes: 5 },
+  "15min": { name: "15m", minutes: 15 },
+  "30min": { name: "30m", minutes: 30 },
+  "1h": { name: "1H", minutes: 60 },
+  "4h": { name: "4H", minutes: 240 },
+  "1day": { name: "1D", minutes: 1440 },
+  "1week": { name: "1W", minutes: 10080 },
+};
+
+export const timeframes = Object.keys(TIMEFRAMES) as Timeframe[];
+
+export const timeframeName = (timeframe: Timeframe): string => TIMEFRAMES[timeframe].name;
+
+export const minutesOf = (timeframe: Timeframe): number => TIMEFRAMES[timeframe].minutes;
 
 /** A line through the values, as an SVG path in a `width` by `height` box. */
 export function sparkline(values: number[], width: number, height: number): string {

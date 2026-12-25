@@ -29,7 +29,10 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fakes::{World, buy_and_stop, desk};
+    use crate::{
+        Tested,
+        fakes::{World, buy_and_stop, desk},
+    };
     use signaldesk_domain::market::{Symbol, Timeframe};
 
     #[test]
@@ -70,11 +73,13 @@ mod tests {
         assert_eq!(after.strategy, "Buy and stop");
         assert_ne!(after.marks, before.marks);
         assert_eq!(desk.chart(&second, Timeframe::D1).unwrap().strategy, before.strategy);
-        let own = desk.backtest(&first, Timeframe::D1, None, None).unwrap();
+        let own = desk.backtest(&first, Timeframe::D1, None, Tested::Followed).unwrap();
         assert_eq!(own.report.stats, after.backtest);
-        assert_ne!(own, desk.backtest(&second, Timeframe::D1, None, None).unwrap());
+        assert_ne!(own, desk.backtest(&second, Timeframe::D1, None, Tested::Followed).unwrap());
         // A draft can be tried on an instrument that follows something else.
-        assert_eq!(own, desk.backtest(&second, Timeframe::D1, None, Some(&buy_and_stop())).unwrap());
+        assert_eq!(own, desk.backtest(&second, Timeframe::D1, None, Tested::Own(&buy_and_stop())).unwrap());
+        // And the built-in rule on one that no longer follows it.
+        assert_eq!(desk.backtest(&first, Timeframe::D1, None, Tested::BuiltIn).unwrap().strategy, before.strategy);
     }
 
     #[test]

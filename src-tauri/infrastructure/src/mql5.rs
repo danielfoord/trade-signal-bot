@@ -4,7 +4,7 @@
 //! backtest did.
 
 use signaldesk_application::{PortError, ports::Exporter};
-use signaldesk_domain::rules::Rules;
+use signaldesk_domain::{rules::Rules, session::Session};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -37,6 +37,7 @@ pub fn indicator(rules: &Rules) -> String {
         ("{STOP}", number(&rules.stop_pct)),
         ("{TARGET}", number(&rules.target_pct)),
         ("{DAY_TRADE}", rules.day_trade.to_string()),
+        ("{LONDON}", (rules.session == Session::London).to_string()),
         ("{WARM_UP}", rules.warm_up().to_string()),
         ("{LIBRARY}", LIBRARY.replace("\r\n", "\n").replace("#property strict\n", "")),
         ("{ABOUT}", about),

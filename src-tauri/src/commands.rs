@@ -3,7 +3,7 @@
 use crate::App;
 use chrono::{NaiveDateTime, Utc};
 use signaldesk_application::{
-    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, WatchRow,
+    Agenda, AppError, BacktestView, ChartView, ChatAnswer, ChatTurn, Desk, RunReport, ScorecardView, Tested, WatchRow,
     ports::{Draft, Secret, SignInStep},
 };
 use signaldesk_domain::{
@@ -137,6 +137,7 @@ pub async fn chart(state: State<'_, App>, symbol: String, timeframe: Timeframe) 
     work(&state, move |d| d.chart(&symbol, timeframe)).await
 }
 
+/// Without `rules` it tests the built-in rule.
 #[tauri::command]
 pub async fn backtest(
     state: State<'_, App>,
@@ -146,7 +147,7 @@ pub async fn backtest(
     rules: Option<Rules>,
 ) -> Result<BacktestView, Failure> {
     let symbol = self::symbol(&symbol)?;
-    work(&state, move |d| d.backtest(&symbol, timeframe, last, rules.as_ref())).await
+    work(&state, move |d| d.backtest(&symbol, timeframe, last, rules.as_ref().map_or(Tested::BuiltIn, Tested::Own))).await
 }
 
 /// Ready-made strategies to start from.

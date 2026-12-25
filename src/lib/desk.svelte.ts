@@ -1,6 +1,7 @@
 // What the window is showing, and the actions that change it.
 
 import type { Api } from "./api";
+import { minutesOf } from "./format";
 import type * as T from "./types";
 
 export type Screen = "terminal" | "strategies" | "backtest" | "scorecard" | "settings";
@@ -25,6 +26,10 @@ export interface Editing {
 
 export class Desk {
   editing = $state<Editing | null>(null);
+  /** Strategies the app comes with. */
+  presets = $state.raw<T.Rules[]>([]);
+  /** Those the user hasn't saved under the same name. */
+  readonly readyMade = $derived(this.presets.filter((p) => !this.settings?.strategies.some((s) => s.name === p.name)));
   screen = $state<Screen>("terminal");
   tab = $state<Tab>("signal");
   settings = $state<T.Settings | null>(null);
@@ -62,8 +67,14 @@ export class Desk {
 
   async start(): Promise<void> {
     await this.attempt("Loading", async () => {
+      this.presets = await this.api.presets();
       await this.reload();
     });
+  }
+
+  /** By its name, saved or ready-made. None is the built-in rule. */
+  strategy(name: string | null): T.Rules | null {
+    return [...(this.settings?.strategies ?? []), ...this.presets].find((s) => s.name === name) ?? null;
   }
 
   /** Reads the settings, the watchlist and the chart again. The chart stays as it is, unless the timeframe in Settings changed. */
@@ -129,10 +140,12 @@ export class Desk {
     await this.reload();
   }
 
-  /** Has an instrument follow a strategy of the user's, or the built-in rule. */
+  /** Has an instrument follow a strategy, or the built-in rule. A ready-made one becomes one of the user's. */
   async follow(symbol: string, strategy: string | null): Promise<void> {
     await this.attempt("Changing the strategy", () =>
       this.change((settings) => {
+        const readyMade = this.readyMade.find((p) => p.name === strategy);
+        if (readyMade) settings.strategies.push(readyMade);
         for (const i of settings.instruments) if (i.symbol === symbol) i.strategy = strategy;
       }),
     );

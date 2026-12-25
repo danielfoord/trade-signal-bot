@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { Desk } from "../lib/desk.svelte";
-  import { timeframeName } from "../lib/format";
+  import { minutesOf, timeframeName, timeframes } from "../lib/format";
   import type * as T from "../lib/types";
 
   let { desk }: { desk: Desk } = $props();
@@ -15,6 +15,8 @@
 
   const secrets: [T.Secret, string][] = [["twelve_data_key", "Twelve Data API key"], ["webhook_url", "Slack or Discord webhook"]];
   const impacts: [T.Impact, string][] = [["high", "Red"], ["medium", "Orange"], ["low", "Yellow"], ["holiday", "Holidays"]];
+  /** What scheduled runs ask of Twelve Data in a day: one request for each symbol and candle. */
+  const requests = $derived(draft ? Math.ceil(1440 / minutesOf(draft.timeframe)) * draft.instruments.length : 0);
   const rules: [keyof T.Settings["strategy"], string][] = [["fast", "Fast average (bars)"], ["slow", "Slow average (bars)"], ["rsi_period", "RSI period (bars)"], ["rsi_max_long", "RSI ceiling for longs"], ["rsi_min_short", "RSI floor for shorts"]];
 
   onMount(() =>
@@ -137,9 +139,12 @@
         <div class="box">
           <label class="field"><span class="muted">Timeframe</span>
             <select bind:value={draft.timeframe}>
-              {#each ["15min", "1h", "4h", "1day", "1week"] as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}
+              {#each timeframes as t (t)}<option value={t}>{timeframeName(t)}</option>{/each}
             </select>
           </label>
+          {#if requests > 800}
+            <p class="muted">Scheduled runs at {timeframeName(draft.timeframe)} ask Twelve Data for candles {requests.toLocaleString("en-GB")} times a day. Its free plan allows 800.</p>
+          {/if}
           {#each rules as [key, name] (key)}
             <label class="field"><span class="muted">{name}</span><input type="number" bind:value={draft.strategy[key]} /></label>
           {/each}

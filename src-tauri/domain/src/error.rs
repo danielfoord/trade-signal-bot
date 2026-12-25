@@ -6,10 +6,15 @@ pub enum DomainError {
     InvalidSymbol(String),
     InvalidCandle(String),
     InvalidStrategy(&'static str),
+    /// The strategy is fine, but not for this chart.
+    Unfit(&'static str),
     InvalidSettings(String),
     UnknownInstrument(String),
     InvalidDrawing(String),
-    NotEnoughCandles { needed: usize, have: usize },
+    NotEnoughCandles {
+        needed: usize,
+        have: usize,
+    },
 }
 
 impl fmt::Display for DomainError {
@@ -18,6 +23,7 @@ impl fmt::Display for DomainError {
             Self::InvalidSymbol(s) => write!(f, "not a symbol: {s:?}"),
             Self::InvalidCandle(why) => write!(f, "bad candle: {why}"),
             Self::InvalidStrategy(why) => write!(f, "bad strategy: {why}"),
+            Self::Unfit(why) => f.write_str(why),
             Self::InvalidSettings(why) => write!(f, "bad settings: {why}"),
             Self::UnknownInstrument(s) => write!(f, "{s} is not on the watchlist"),
             Self::InvalidDrawing(why) => write!(f, "drawing left out: {why}"),

@@ -9,11 +9,12 @@ Claude gives its judgement and can only hold a new position back.
 |---|---|
 | Instrument | A symbol, its class (stock, forex, commodity) and what trading it costs. |
 | Candle | Open, high, low, close and volume of one bar, by its UTC opening time. |
-| Timeframe | How long a bar lasts: 15m, 1h, 4h, 1D, 1W. |
+| Timeframe | How long a bar lasts: 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W. |
 | Series | Candles in time order, each time once. Only closed ones reach the rule. |
 | Strategy | What decides the stance: the built-in rule, or conditions of the user's own. Each instrument follows one. |
 | Condition | A comparison of two prices or indicators at a candle's close. |
-| Session | The New York Stock Exchange's day, 09:30 to 16:00 or 13:00, by its published calendar. |
+| Session | A stock exchange's day by its published calendar: New York's, 09:30 to 16:00 or 13:00, or London's, 08:00 to 16:30 or 12:30. |
+| Day before | The last whole day of trading. A day ends at 17:00 in New York, for every instrument. |
 | Draft | A strategy Claude wrote from the user's words. Nothing follows it until the user saves it and says so. |
 | Stance | Long, flat or short. Stocks are never short. |
 | Action | What to do to move between stances: buy, sell or hold. |

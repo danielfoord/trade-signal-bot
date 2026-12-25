@@ -76,12 +76,14 @@ int OnCalculate(const int rates_total,
    int times[];
    int session[];
    bool over[];
+   int days[];
    ArrayResize(times, count);
    ArrayResize(session, count);
    ArrayResize(over, count);
+   ArrayResize(days, count);
    for(int i = 0; i < count; i++)
-      times[i] = (int)(time[from + i] / 60) - Hours_ahead * 60;
-   sd_trading_day(times, PeriodSeconds() / 60, session, over);
+      times[i] = sd_from_new_york((int)(time[from + i] / 60) - Hours_ahead * 60);
+   sd_trading_day(times, PeriodSeconds() / 60, {LONDON}, session, over, days);
 
    int parts[] = {{PARTS}};
    int left_kinds[] = {{LEFT_KINDS}};
@@ -94,7 +96,7 @@ int OnCalculate(const int rates_total,
    int stances[];
    ArrayResize(stances, count);
    sd_rules(opens, highs, lows, closes, parts, left_kinds, left_periods, left_numbers, comparisons,
-            right_kinds, right_periods, right_numbers, {STOP}, {TARGET}, session, over, {DAY_TRADE}, Can_short, stances);
+            right_kinds, right_periods, right_numbers, {STOP}, {TARGET}, session, over, days, {DAY_TRADE}, Can_short, stances);
 
    for(int i = 1; i < count; i++)
    {

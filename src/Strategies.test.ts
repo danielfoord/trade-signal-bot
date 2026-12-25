@@ -6,6 +6,13 @@ import { fakeApi } from "./lib/fake";
 // jsdom has no canvas to draw a chart on.
 vi.mock("./components/Chart.svelte", async () => ({ default: (await import("./test/Blank.svelte")).default }));
 
+// Nor does it lay anything out, which the equity curve asks to be told about.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 afterEach(cleanup);
 
 const ORB = "30-minute opening range breakout";
@@ -49,6 +56,67 @@ it("tests, saves, uses and exports a ready-made strategy", async () => {
   await click("Delete");
   await waitFor(async () => expect((await api.settings()).strategies).toEqual([]));
   expect((await api.settings()).instruments[2]!.strategy).toBeNull();
+});
+
+it("tests a strategy for London on something that trades there", async () => {
+  const api = fakeApi();
+  const [orb] = await api.presets();
+  api.presets = async () => [{ ...orb!, name: ORB }, { ...orb!, name: "London open breakout", session: "london" }];
+  const backtest = vi.spyOn(api, "backtest");
+  render(App, { api });
+  await screen.findByRole("button", { name: /AAPL/ });
+  await fireEvent.click(button("Strategies"));
+  await screen.findByRole("button", { name: "London open breakout" });
+  await click("London open breakout");
+  await click("Backtest", "Test and use");
+  await screen.findByText(/EUR\/USD 15m/);
+  expect(backtest.mock.lastCall?.[3]).toMatchObject({ session: "london" });
+  await fireEvent.change(screen.getByLabelText("Buy when, 1, right"), { target: { value: "bollinger_lower" } });
+  await fireEvent.input(screen.getByLabelText("Buy when, 1, right: standard deviations"), { target: { value: "2.5" } });
+  await click("Save strategy");
+  await screen.findByText("Saved.");
+  expect((await api.settings()).strategies[0]!.open_long[0]!.right).toEqual({ kind: "bollinger_lower", period: 20, value: 2.5 });
+});
+
+it("backtests any strategy from the Backtest screen, with nothing saved", async () => {
+  const api = fakeApi();
+  const backtest = vi.spyOn(api, "backtest");
+  render(App, { api });
+  await screen.findByRole("button", { name: /AAPL/ });
+  await fireEvent.click(button("Backtest"));
+  await screen.findByText(/AAPL 1D · 110 bars · run at/);
+  expect(backtest.mock.lastCall).toEqual(["AAPL", "1day", null, null]);
+  const pick = (name: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+  await pick("Strategy", ORB);
+  // It runs at once, on candles that the strategy can be judged on.
+  await screen.findByText(/AAPL 15m · 110 bars · run at/);
+  expect(backtest.mock.lastCall?.[3]).toMatchObject({ name: ORB });
+  await pick("Timeframe", "1min");
+  await screen.findByText(/AAPL 1m · 110 bars · run at/);
+  await pick("Strategy", "");
+  await waitFor(() => expect(backtest.mock.lastCall).toEqual(["AAPL", "1min", null, null]));
+  expect((await api.settings()).strategies).toEqual([]);
+});
+
+it("puts a ready-made strategy to use straight from the chart", async () => {
+  const api = fakeApi();
+  render(App, { api });
+  await screen.findByRole("button", { name: /AAPL/ });
+  const pick = screen.getByRole<HTMLSelectElement>("combobox", { name: "Strategy" });
+  await waitFor(() => expect(pick.disabled).toBe(false));
+  await fireEvent.change(pick, { target: { value: ORB } });
+  expect(await screen.findByRole("heading", { name: ORB })).toBeTruthy();
+  expect((await api.settings()).strategies.map((s) => s.name)).toEqual([ORB]);
+});
+
+it("says what scheduled runs on short candles ask of the data plan", async () => {
+  render(App, { api: fakeApi() });
+  await screen.findByRole("button", { name: /AAPL/ });
+  await fireEvent.click(button("Settings"));
+  const pick = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Timeframe" });
+  expect(screen.queryByText(/times a day/)).toBeNull();
+  await fireEvent.change(pick, { target: { value: "1min" } });
+  await screen.findByText(/at 1m ask Twelve Data for candles 4,320 times a day/);
 });
 
 it("has Claude write a strategy and then change it", async () => {

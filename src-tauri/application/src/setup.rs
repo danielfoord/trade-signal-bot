@@ -62,6 +62,31 @@ impl Desk {
         if series.is_empty() { Err(AppError::NoData(format!("{} at {}", instrument.symbol, timeframe.name()))) } else { Ok(series) }
     }
 
+    fn download(&self, settings: &Settings, key: &str, instrument: &Instrument, timeframe: Timeframe) -> Result<(), AppError> {
+        let candles = self.market.fetch(key, instrument, timeframe, settings.history)?;
+        let series = Series::new(candles).closed(timeframe, self.clock.now());
+        if series.is_empty() {
+            return Err(AppError::NoData(instrument.symbol.to_string()));
+        }
+        Ok(self.candles.save(&instrument.symbol, timeframe, &series)?)
+    }
+
+    /// The candles, downloaded first if there are none of this length yet.
+    pub(crate) fn series_or_download(
+        &self,
+        settings: &Settings,
+        instrument: &Instrument,
+        timeframe: Timeframe,
+    ) -> Result<Series, AppError> {
+        match self.series(settings, instrument, timeframe) {
+            Err(AppError::NoData(_)) if !settings.sample_data => {
+                self.download(settings, &self.required(Secret::TwelveDataKey)?, instrument, timeframe)?;
+                self.series(settings, instrument, timeframe)
+            }
+            found => found,
+        }
+    }
+
     /// Downloads the whole watchlist's candles of one length. One that fails doesn't stop the others.
     pub fn refresh(&self, timeframe: Timeframe) -> Result<Vec<(String, AppError)>, AppError> {
         let settings = self.settings()?;
@@ -71,15 +96,7 @@ impl Desk {
         let key = self.required(Secret::TwelveDataKey)?;
         let mut problems = Vec::new();
         for instrument in &settings.instruments {
-            let one = || -> Result<(), AppError> {
-                let candles = self.market.fetch(&key, instrument, timeframe, settings.history)?;
-                let series = Series::new(candles).closed(timeframe, self.clock.now());
-                if series.is_empty() {
-                    return Err(AppError::NoData(instrument.symbol.to_string()));
-                }
-                Ok(self.candles.save(&instrument.symbol, timeframe, &series)?)
-            };
-            if let Err(e) = one() {
+            if let Err(e) = self.download(&settings, &key, instrument, timeframe) {
                 problems.push((instrument.symbol.to_string(), e));
             }
         }
@@ -90,7 +107,10 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fakes::{World, desk};
+    use crate::{
+        Tested,
+        fakes::{World, desk},
+    };
     use signaldesk_domain::DomainError;
 
     #[test]
@@ -139,6 +159,20 @@ mod tests {
         assert_eq!(report.outcomes.len(), 4);
         assert!(report.outcomes.iter().all(|o| o.signal.timeframe == Timeframe::H1));
         assert_eq!(world.stored(), 4);
+    }
+
+    #[test]
+    fn a_backtest_downloads_the_candles_it_lacks_once() {
+        let (desk, world) = desk(World::default());
+        let symbol = &desk.settings().unwrap().instruments[0].symbol;
+        let test = |timeframe| desk.backtest(symbol, timeframe, None, Tested::Followed);
+        assert_eq!(test(Timeframe::M30), Err(AppError::MissingSecret(Secret::TwelveDataKey)));
+        desk.set_secret(Secret::TwelveDataKey, "k").unwrap();
+        assert!(test(Timeframe::M30).is_ok());
+        assert_eq!(world.stored(), 1);
+        // Now they are there, so nothing is asked for.
+        world.fail_fetch(symbol.as_str());
+        assert!(test(Timeframe::M30).is_ok() && test(Timeframe::M5).is_err());
     }
 
     #[test]

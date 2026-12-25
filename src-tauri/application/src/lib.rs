@@ -18,6 +18,7 @@ pub use analyse::{Outcome, RunReport, describe};
 pub use chat::{ChatAnswer, ChatTurn};
 pub use error::{AppError, PortError};
 pub use news::{Agenda, Blackout};
+pub use reports::Tested;
 pub use views::{BacktestView, ChartView, JournalRow, Mark, ScorecardView, WatchRow};
 
 use ports::{

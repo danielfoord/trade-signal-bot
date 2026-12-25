@@ -6,12 +6,11 @@
   import NewsStrip from "../components/NewsStrip.svelte";
   import SignalLog from "../components/SignalLog.svelte";
   import SignalPanel from "../components/SignalPanel.svelte";
+  import StrategyOptions from "../components/StrategyOptions.svelte";
   import type { Desk, Tab } from "../lib/desk.svelte";
-  import { timeframeName } from "../lib/format";
-  import type { Timeframe } from "../lib/types";
+  import { timeframeName, timeframes } from "../lib/format";
 
   let { desk }: { desk: Desk } = $props();
-  const timeframes: Timeframe[] = ["15min", "1h", "4h", "1day", "1week"];
   const tabs: [Tab, string][] = [["signal", "Signal"], ["news", "News"], ["chat", "Ask Claude"]];
   const show = $state({ sma: true, volume: true, rsi: true });
   const drawings = $derived(desk.drawings.filter((d) => d.shown).map((d) => d.drawing));
@@ -36,10 +35,9 @@
     {/each}
     <span class="spacer"></span>
     {#if desk.symbol}
-      <label class="muted">Strategy
+      <label class="muted follows">Strategy
         <select disabled={desk.busy !== ""} value={followed} onchange={(e) => desk.follow(desk.symbol, e.currentTarget.value || null)}>
-          <option value="">Built-in trend rule</option>
-          {#each desk.settings?.strategies ?? [] as s (s.name)}<option>{s.name}</option>{/each}
+          <StrategyOptions {desk} />
         </select>
       </label>
     {/if}
@@ -68,11 +66,12 @@
 
 <style>
   .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .toolbar { height: 36px; justify-content: flex-start; background: var(--surface); }
+  .toolbar { height: auto; min-height: 36px; flex-wrap: wrap; row-gap: 4px; padding-block: 4px; justify-content: flex-start; background: var(--surface); }
   .toolbar strong { font-size: 13px; }
   .market { text-transform: capitalize; }
   .rule { width: 1px; height: 18px; background: var(--line); }
   .spacer { flex: 1; }
+  .follows { display: flex; align-items: center; white-space: nowrap; }
   select { height: 24px; max-width: 260px; margin-left: 4px; color: var(--ink); }
   .tf { height: 24px; padding: 0 8px; }
   .tf[aria-pressed="true"] { background: var(--raised); font-weight: 600; }
