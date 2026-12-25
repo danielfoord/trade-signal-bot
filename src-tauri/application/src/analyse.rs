@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_new_position_is_reviewed_journalled_and_sent() {
         let (desk, world) = desk(World::buying());
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         let report = desk.analyse(true).unwrap();
         assert!(report.problems.iter().all(|(s, _)| s != "AAPL"));
@@ -224,7 +224,7 @@ mod tests {
     fn a_veto_keeps_quiet() {
         let (desk, world) = desk(World::buying());
         world.set_verdict(Verdict::Disagree);
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         let signal = desk.analyse(true).unwrap().outcomes[0].signal.clone();
         assert_eq!((signal.action, signal.vetoed), (Action::Hold, true));

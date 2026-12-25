@@ -182,3 +182,6 @@ export interface Update {
   version: string;
   notes: string;
 }
+
+/** How far a sign-in is. The tool is only downloaded the first time; the number is in percent, if the size is known. */
+export type SignInStep = "in_browser" | { downloading: number | null };

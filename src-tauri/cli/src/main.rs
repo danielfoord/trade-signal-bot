@@ -1,7 +1,7 @@
 //! The same use cases as the window, from a terminal. Alerts only.
 
 use clap::{Parser, Subcommand};
-use signaldesk_application::{AppError, Desk, describe};
+use signaldesk_application::{AppError, Desk, describe, ports::SignInStep};
 use signaldesk_domain::market::Symbol;
 use std::{path::PathBuf, process::ExitCode};
 
@@ -47,7 +47,15 @@ fn report(problems: &[(String, AppError)]) -> ExitCode {
 fn run(desk: &Desk, command: Command) -> Result<ExitCode, AppError> {
     match command {
         Command::Login => {
-            desk.sign_in()?;
+            let mut said = false;
+            desk.sign_in(&mut |step| match step {
+                SignInStep::Downloading(_) if said => {}
+                SignInStep::Downloading(_) => {
+                    said = true;
+                    eprintln!("Downloading Anthropic's sign-in tool…");
+                }
+                SignInStep::InBrowser => eprintln!("Finish in your browser…"),
+            })?;
             println!("Signed in.");
             Ok(ExitCode::SUCCESS)
         }

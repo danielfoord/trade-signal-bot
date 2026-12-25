@@ -88,6 +88,27 @@ describe("the window", () => {
     expect(await screen.findByText(/Too few signals/)).toBeTruthy();
   });
 
+  it("says how far a sign-in is", async () => {
+    const api = fakeApi();
+    let step: Parameters<typeof api.signIn>[0] = () => {};
+    let fail = (_: string) => {};
+    api.signIn = (onStep) => {
+      step = onStep;
+      return new Promise((_, reject) => (fail = reject));
+    };
+    await open(api);
+    await click("Settings");
+    await fireEvent.click(await screen.findByRole("button", { name: "Sign in to Claude" }));
+    step({ downloading: null });
+    expect(await screen.findByRole("button", { name: "Downloading the sign-in tool…" })).toBeTruthy();
+    step({ downloading: 40 });
+    expect(await screen.findByRole("button", { name: "Downloading the sign-in tool… 40%" })).toBeTruthy();
+    step("in_browser");
+    expect(await screen.findByRole("button", { name: "Finish in your browser…" })).toBeTruthy();
+    fail("it broke");
+    expect(await screen.findByRole("button", { name: "Sign in to Claude" })).toBeTruthy();
+  });
+
   it("saves settings and keys", async () => {
     const api = await open();
     await click("Settings");

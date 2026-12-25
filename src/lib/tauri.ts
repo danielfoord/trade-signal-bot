@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Api } from "./api";
+import type { SignInStep } from "./types";
 
 export const tauriApi: Api = {
   settings: () => invoke("settings"),
@@ -11,7 +12,7 @@ export const tauriApi: Api = {
   secretsSet: () => invoke("secrets_set"),
   setSecret: (secret, value) => invoke("set_secret", { secret, value }),
   signedIn: () => invoke("signed_in"),
-  signIn: () => invoke("sign_in"),
+  signIn: (onStep) => invoke("sign_in", { onStep: new Channel<SignInStep>(onStep) }),
   signOut: () => invoke("sign_out"),
   fetchAndAnalyse: () => invoke("fetch_and_analyse"),
   watchlist: () => invoke("watchlist"),

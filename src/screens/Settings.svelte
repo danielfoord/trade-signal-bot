@@ -10,7 +10,8 @@
   let typed = $state<Record<T.Secret, string>>({ twelve_data_key: "", webhook_url: "" });
   let saved = $state("");
   let signedIn = $state(false);
-  let signingIn = $state(false);
+  /** What the button says while a sign-in is under way. */
+  let signingIn = $state("");
 
   const secrets: [T.Secret, string][] = [["twelve_data_key", "Twelve Data API key"], ["webhook_url", "Slack or Discord webhook"]];
   const impacts: [T.Impact, string][] = [["high", "Red"], ["medium", "Orange"], ["low", "Yellow"], ["holiday", "Holidays"]];
@@ -51,14 +52,22 @@
 
   const account = (act: () => Promise<void>) =>
     desk.attempt("Signing in", async () => {
-      signingIn = true;
+      signingIn = "Signing in…";
       try {
         await act();
         signedIn = await desk.api.signedIn();
       } finally {
-        signingIn = false;
+        signingIn = "";
       }
     });
+
+  const signIn = () =>
+    account(() =>
+      desk.api.signIn((step) => {
+        if (step === "in_browser") signingIn = "Finish in your browser…";
+        else signingIn = `Downloading the sign-in tool… ${step.downloading == null ? "" : `${step.downloading}%`}`.trim();
+      }),
+    );
 
   function add() {
     draft?.instruments.push({ symbol: "", class: "stock", cost_bps: 10, financing_bps: 0 });
@@ -80,8 +89,8 @@
             <p>Signed in.</p>
             <button type="button" class="quiet" onclick={() => account(() => desk.api.signOut())}>Sign out</button>
           {:else}
-            <button type="button" disabled={signingIn} onclick={() => account(() => desk.api.signIn())}>
-              {signingIn ? "Finish in your browser…" : "Sign in to Claude"}
+            <button type="button" disabled={signingIn !== ""} onclick={signIn}>
+              {signingIn || "Sign in to Claude"}
             </button>
             <p class="muted">The first time, this downloads Anthropic's command line tool. Requests use your API credits.</p>
           {/if}

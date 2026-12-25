@@ -110,7 +110,7 @@ mod tests {
 
     fn guarded() -> (Desk, World) {
         let (desk, world) = desk(World::buying());
-        desk.sign_in().unwrap();
+        desk.sign_in(&mut |_| {}).unwrap();
         desk.set_secret(Secret::WebhookUrl, "https://hook").unwrap();
         (desk, world)
     }

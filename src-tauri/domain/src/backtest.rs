@@ -154,7 +154,7 @@ pub(crate) fn simulate(series: &Series, stances: &[Stance], instrument: &Instrum
         sortino: annual(downside),
         trades: trades.len(),
         win_rate_pct: if trades.is_empty() { 0.0 } else { wins as f64 / trades.len() as f64 * 100.0 },
-        profit_factor: (losses > 0.0).then(|| gains / losses),
+        profit_factor: (losses > 0.0).then_some(gains / losses),
         time_in_market_pct: held_bars as f64 / n * 100.0,
     };
     Report { stats, trades, curve }

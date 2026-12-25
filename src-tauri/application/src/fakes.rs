@@ -229,7 +229,7 @@ impl Account for World {
     fn credential(&self) -> Result<Option<Credential>, PortError> {
         Ok(self.0.lock().unwrap().signed_in.then(|| Credential::SignIn("token".into())))
     }
-    fn sign_in(&self) -> Result<(), PortError> {
+    fn sign_in(&self, _: &mut dyn FnMut(SignInStep)) -> Result<(), PortError> {
         self.0.lock().unwrap().signed_in = true;
         Ok(())
     }

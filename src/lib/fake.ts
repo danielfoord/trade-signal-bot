@@ -88,7 +88,11 @@ export function fakeApi(now = Date.now()): Api {
       else secrets.delete(secret);
     },
     signedIn: async () => signedIn,
-    signIn: async () => {
+    signIn: async (onStep) => {
+      for (const step of [{ downloading: null }, { downloading: 40 }, "in_browser"] as const) {
+        onStep(step);
+        await new Promise((next) => setTimeout(next, 20));
+      }
       signedIn = true;
     },
     signOut: async () => {

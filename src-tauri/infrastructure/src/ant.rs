@@ -5,11 +5,12 @@ use crate::http::{client, failed};
 use sha2::{Digest, Sha256};
 use signaldesk_application::{
     PortError,
-    ports::{Account, Credential},
+    ports::{Account, Credential, SignInStep},
 };
 use std::{
     fs,
-    path::PathBuf,
+    io::Read,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
 };
@@ -37,6 +38,42 @@ fn problem(what: impl std::fmt::Display) -> PortError {
     PortError(format!("Claude sign-in: {what}"))
 }
 
+/// The system's own `tar`. Those of macOS and Windows read zip files too, but another one may come first on the PATH,
+/// such as GNU's from Nix or Git, and that one doesn't.
+fn tar() -> PathBuf {
+    match std::env::consts::OS {
+        "macos" => "/usr/bin/tar".into(),
+        "windows" => Path::new(&std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join("tar.exe"),
+        _ => "tar".into(),
+    }
+}
+
+/// Unpacks a file that is in `folder`, there.
+fn unpack(folder: &Path, file: &str) -> Result<(), PortError> {
+    let done = Command::new(tar()).current_dir(folder).arg("-xf").arg(file).output().map_err(problem)?;
+    if !done.status.success() {
+        return Err(problem(format!("`ant` could not be unpacked: {}", String::from_utf8_lossy(&done.stderr).trim())));
+    }
+    Ok(())
+}
+
+/// Reads a download to its end, saying how far it is each time the percentage changes.
+fn download(mut from: impl Read, size: Option<u64>, on_step: &mut dyn FnMut(SignInStep)) -> std::io::Result<Vec<u8>> {
+    let (mut bytes, mut chunk, mut said) = (Vec::new(), vec![0; 64 * 1024], None);
+    loop {
+        let n = from.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        let percent = size.filter(|s| *s > 0).map(|s| bytes.len() as u64 * 100 / s);
+        if percent != said {
+            said = percent;
+            on_step(SignInStep::Downloading(percent));
+        }
+    }
+}
+
 impl Ant {
     pub fn new(folder: PathBuf) -> Self {
         Self { folder, releases: RELEASES.into(), environment: |name| std::env::var(name).ok(), installing: Mutex::new(()) }
@@ -47,7 +84,7 @@ impl Ant {
     }
 
     /// Downloads the tool unless it is here already.
-    fn install(&self) -> Result<(), PortError> {
+    fn install(&self, on_step: &mut dyn FnMut(SignInStep)) -> Result<(), PortError> {
         let _one = self.installing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.binary().is_file() {
             return Ok(());
@@ -57,9 +94,11 @@ impl Ant {
             .iter()
             .find(|(s, p, _, _)| (*s, *p) == (system, processor))
             .ok_or_else(|| problem(format!("there is no `ant` for {system} on {processor}")))?;
+        on_step(SignInStep::Downloading(None));
         let url = format!("{}/v{VERSION}/ant_{VERSION}_{file}", self.releases);
         let response = client(300)?.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| failed("Downloading `ant`", e))?;
-        let bytes = response.bytes().map_err(|e| failed("Downloading `ant`", e))?;
+        let size = response.content_length();
+        let bytes = download(response, size, on_step).map_err(|e| problem(format!("the download of `ant` broke off: {e}")))?;
         let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
         if actual != *expected {
             return Err(problem("the download of `ant` is not the file that was released, so it was not used"));
@@ -70,11 +109,7 @@ impl Ant {
         fs::create_dir_all(&unpacked).map_err(problem)?;
         let archive = unpacked.join(file);
         fs::write(&archive, &bytes).map_err(problem)?;
-        // Every system the app runs on has a `tar`; those of macOS and Windows read zip files too.
-        let done = Command::new("tar").current_dir(&unpacked).arg("-xf").arg(file).status().map_err(problem)?;
-        if !done.success() {
-            return Err(problem("`ant` could not be unpacked"));
-        }
+        unpack(&unpacked, file)?;
         fs::remove_file(&archive).map_err(problem)?;
         let _ = fs::remove_dir_all(self.folder.join(VERSION));
         fs::rename(&unpacked, self.folder.join(VERSION)).map_err(problem)
@@ -104,8 +139,9 @@ impl Account for Ant {
         }
     }
 
-    fn sign_in(&self) -> Result<(), PortError> {
-        self.install()?;
+    fn sign_in(&self, on_step: &mut dyn FnMut(SignInStep)) -> Result<(), PortError> {
+        self.install(on_step)?;
+        on_step(SignInStep::InBrowser);
         // It opens the browser and gives up by itself if nobody finishes.
         self.run(&["auth", "login", "--timeout", "5m"])?.map(drop).map_err(problem)
     }
@@ -131,9 +167,26 @@ mod tests {
     fn a_download_that_is_not_the_release_is_never_run() {
         let (base, served) = server::once(200, "something else");
         let ant = ant("ant-bad", &base);
-        assert!(ant.sign_in().unwrap_err().0.contains("not the file that was released"));
+        let mut steps = Vec::new();
+        assert!(ant.sign_in(&mut |s| steps.push(s)).unwrap_err().0.contains("not the file that was released"));
+        assert_eq!(steps, [SignInStep::Downloading(None), SignInStep::Downloading(Some(100))]);
         assert!(!ant.binary().exists());
         assert!(served.join().unwrap().contains(&format!("/v{VERSION}/ant_{VERSION}_")));
+    }
+
+    /// `devbox run test` puts GNU's `tar` first on the PATH, which can't do this.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_zip_file_is_unpacked_whatever_tar_is_on_the_path() {
+        // Holds one file, `ant`, that says `tool`.
+        let zip = b"PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00!\x00\xd1>\xf3 \x04\x00\x00\x00\x04\x00\x00\x00\x03\x00\x00\x00anttoolPK\x01\x02\x14\x03\x14\x00\x00\x00\x00\x00\x00\x00!\x00\xd1>\xf3 \x04\x00\x00\x00\x04\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x80\x01\x00\x00\x00\x00antPK\x05\x06\x00\x00\x00\x00\x01\x00\x01\x001\x00\x00\x00%\x00\x00\x00\x00\x00";
+        let folder = scratch("ant-zip");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("a.zip"), zip).unwrap();
+        unpack(&folder, "a.zip").unwrap();
+        assert_eq!(fs::read_to_string(folder.join("ant")).unwrap(), "tool");
+        fs::write(folder.join("b.zip"), "not a zip").unwrap();
+        assert!(unpack(&folder, "b.zip").unwrap_err().0.contains("could not be unpacked: "));
     }
 
     #[test]
