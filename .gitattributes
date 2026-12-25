@@ -1,0 +1,2 @@
+# Windows would check files out with CRLF, which scripts/version.mjs does not match.
+* text=auto eol=lf
