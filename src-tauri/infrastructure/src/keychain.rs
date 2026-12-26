@@ -4,6 +4,7 @@ use signaldesk_application::{
     PortError,
     ports::{Secret, Secrets},
 };
+use std::{collections::HashMap, sync::Mutex};
 
 const SERVICE: &str = "signal-desk";
 
@@ -39,16 +40,18 @@ impl Vault for SystemVault {
 
 pub struct Keychain {
     vault: Box<dyn Vault>,
+    /// What was read since the start: macOS may ask the user at every read.
+    known: Mutex<HashMap<&'static str, Option<String>>>,
     environment: fn(&str) -> Option<String>,
 }
 
 impl Keychain {
     pub fn system() -> Self {
-        Self { vault: Box::new(SystemVault), environment: |name| std::env::var(name).ok() }
+        Self::new(Box::new(SystemVault), |name| std::env::var(name).ok())
     }
 
     pub fn new(vault: Box<dyn Vault>, environment: fn(&str) -> Option<String>) -> Self {
-        Self { vault, environment }
+        Self { vault, known: Mutex::default(), environment }
     }
 }
 
@@ -65,18 +68,32 @@ impl Secrets for Keychain {
         if let Some(value) = (self.environment)(variable).filter(|v| !v.is_empty()) {
             return Ok(Some(value));
         }
-        self.vault.read(name).map_err(|e| PortError(format!("keychain: {e}")))
+        // Held while the system asks, so that two reads at once don't ask twice.
+        let mut known = self.known.lock().map_err(|e| PortError(e.to_string()))?;
+        if let Some(value) = known.get(name) {
+            return Ok(value.clone());
+        }
+        let value = self.vault.read(name).map_err(|e| PortError(format!("keychain: {e}")))?;
+        known.insert(name, value.clone());
+        Ok(value)
     }
 
     fn set(&self, secret: Secret, value: Option<&str>) -> Result<(), PortError> {
-        self.vault.write(names(secret).0, value).map_err(|e| PortError(format!("keychain: {e}")))
+        let (name, _) = names(secret);
+        let mut known = self.known.lock().map_err(|e| PortError(e.to_string()))?;
+        self.vault.write(name, value).map_err(|e| PortError(format!("keychain: {e}")))?;
+        known.insert(name, value.map(Into::into));
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashMap, sync::Mutex};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     #[derive(Default)]
     struct Memory(Mutex<HashMap<String, String>>);
@@ -116,6 +133,36 @@ mod tests {
         assert_eq!(keychain.get(Secret::WebhookUrl).unwrap().as_deref(), Some("env"));
         keychain.set(Secret::TwelveDataKey, None).unwrap();
         assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap(), None);
+    }
+
+    struct Counted(Arc<AtomicUsize>);
+
+    impl Vault for Counted {
+        fn read(&self, _: &str) -> Result<Option<String>, String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            Ok(Some("a".into()))
+        }
+        fn write(&self, _: &str, _: Option<&str>) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_system_is_asked_once_for_each_secret() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let keychain = Keychain::new(Box::new(Counted(asked.clone())), |_| None);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap().as_deref(), Some("a")));
+            }
+        });
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        keychain.set(Secret::TwelveDataKey, Some("b")).unwrap();
+        assert_eq!(keychain.get(Secret::TwelveDataKey).unwrap().as_deref(), Some("b"));
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        keychain.get(Secret::WebhookUrl).unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
     }
 
     #[test]
